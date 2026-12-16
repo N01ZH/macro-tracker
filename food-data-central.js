@@ -1,0 +1,99 @@
+"use strict";
+
+(function exposeFoodDataCentral(root) {
+  function barcodeMatches(expected, candidate) {
+    const actual = String(candidate || "").replace(/\D/g, "");
+    return actual === expected
+      || (expected.length === 12 && actual === `0${expected}`)
+      || (actual.length === 12 && expected === `0${actual}`);
+  }
+
+  function expandUpce(code) {
+    if (!/^[01][0-9]{7}$/.test(code)) return null;
+    const [system, a, b, c, d, e, last, check] = code;
+    let manufacturer;
+    let product;
+    if (last <= "2") {
+      manufacturer = `${a}${b}${last}00`;
+      product = `00${c}${d}${e}`;
+    } else if (last === "3") {
+      manufacturer = `${a}${b}${c}00`;
+      product = `000${d}${e}`;
+    } else if (last === "4") {
+      manufacturer = `${a}${b}${c}${d}0`;
+      product = `0000${e}`;
+    } else {
+      manufacturer = `${a}${b}${c}${d}${e}`;
+      product = `0000${last}`;
+    }
+    const expanded = `${system}${manufacturer}${product}${check}`;
+    const total = [...expanded.slice(0, 11)].reduce((sum, digit, index) => sum + Number(digit) * (index % 2 === 0 ? 3 : 1), 0);
+    return (10 - total % 10) % 10 === Number(check) ? expanded : null;
+  }
+
+  function servingBasis(food) {
+    const servingSize = Number(food.servingSize);
+    if (!Number.isFinite(servingSize) || servingSize <= 0) return null;
+
+    const servingUnit = String(food.servingSizeUnit || "").toLowerCase().replace(/[\s.]/g, "");
+    if (["g", "gram", "grams"].includes(servingUnit)) return { amount: servingSize, unit: "g" };
+    if (["ml", "milliliter", "milliliters", "millilitre", "millilitres"].includes(servingUnit)) {
+      return { amount: servingSize, unit: "ml" };
+    }
+    if (["oz", "ounce", "ounces"].includes(servingUnit)) {
+      return { amount: servingSize * 28.349523125, unit: "g" };
+    }
+    if (["floz", "fluidounce", "fluidounces"].includes(servingUnit)) {
+      return { amount: servingSize * 29.5735295625, unit: "ml" };
+    }
+    if (["kg", "kilogram", "kilograms"].includes(servingUnit)) {
+      return { amount: servingSize * 1000, unit: "g" };
+    }
+    if (["lb", "lbs", "pound", "pounds"].includes(servingUnit)) {
+      return { amount: servingSize * 453.59237, unit: "g" };
+    }
+    return null;
+  }
+
+  function numericValue(value) {
+    if (value === undefined || value === null || value === "") return null;
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 0 ? number : null;
+  }
+
+  function productFromFoodDataCentral(food, barcode) {
+    if (!food?.description || (food.gtinUpc && !barcodeMatches(barcode, food.gtinUpc))) return null;
+    const basis = servingBasis(food);
+    const nutrientIds = { calories: 1008, protein: 1003, carbs: 1005, fat: 1004 };
+    const labelNames = { calories: "calories", protein: "protein", carbs: "carbohydrates", fat: "fat" };
+    const nutrientsPerHundred = Object.fromEntries(Object.entries(nutrientIds).map(([key, nutrientId]) => {
+      const labelValue = numericValue(food.labelNutrients?.[labelNames[key]]?.value);
+      if (labelValue !== null && basis) return [key, labelValue * 100 / basis.amount];
+      if (basis?.unit === "ml") return [key, null];
+      const nutrient = (food.foodNutrients || []).find((item) => Number(item.nutrientId) === nutrientId);
+      return [key, numericValue(nutrient?.value)];
+    }));
+    if (Object.values(nutrientsPerHundred).some((value) => value === null)) return null;
+
+    const perHundred = (key) => nutrientsPerHundred[key];
+    return {
+      name: food.description,
+      brand: food.brandOwner || food.brandName || "",
+      barcode: food.gtinUpc || barcode,
+      unit: basis?.unit || "g",
+      calories: perHundred("calories"),
+      protein: perHundred("protein"),
+      carbs: perHundred("carbs"),
+      fat: perHundred("fat"),
+      source: "USDA FoodData Central",
+    };
+  }
+
+  const api = Object.freeze({
+    barcodeMatches,
+    expandUpce,
+    productFromFoodDataCentral,
+  });
+  root.MacroFoodDataCentral = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+})(globalThis);

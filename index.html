@@ -8,6 +8,11 @@
     <title>MacroMate — Daily nutrition</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="styles.css">
+    <script src="supabase-config.js" defer></script>
+    <script src="username-utils.js" defer></script>
+    <script src="supabase-client.js" defer></script>
+    <script src="goal-targets.js" defer></script>
+    <script src="food-data-central.js" defer></script>
     <script src="third_party/html5-qrcode.min.js" defer></script>
     <script src="app.js" defer></script>
   </head>
@@ -20,7 +25,7 @@
         </a>
         <div class="topbar-right">
           <span class="today-label" id="today-label"></span>
-          <button class="icon-button settings-button" id="settings-button" type="button" aria-label="Edit daily goals">
+          <button class="icon-button settings-button" id="settings-button" type="button" aria-label="Open settings">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a7.8 7.8 0 0 1-1.6.9l-.3 1.8h-2.8l-.3-1.8a7.8 7.8 0 0 1-1.6-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.9l-1.4-1.1 1.4-2.4 1.7.7a7.8 7.8 0 0 1 1.6-.9l.3-1.8h2.8l.3 1.8a7.8 7.8 0 0 1 1.6.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.8Z"/></svg>
           </button>
         </div>
@@ -95,7 +100,7 @@
             </div>
           </div>
           <div class="food-list card" id="food-list" aria-live="polite"></div>
-          <p class="privacy-note"><span aria-hidden="true">🔒</span> Your food log stays on this device.</p>
+          <p class="privacy-note"><span aria-hidden="true">🔒</span> Guest food logs stay on this device; signed-in logs sync to your private account.</p>
         </section>
       </main>
       <footer><span>Small steps, <strong>better habits.</strong></span><span>MADE FOR YOUR EVERYDAY</span></footer>
@@ -131,7 +136,7 @@
           <div><p class="eyebrow">QUICK ADD</p><h2 id="scanner-modal-title">Scan a barcode</h2></div>
           <button class="icon-button close-button" type="button" data-close aria-label="Close dialog">×</button>
         </div>
-        <p class="scanner-intro">Look up packaged food from the Open Food Facts database. Point your camera at the barcode to scan it.</p>
+        <p class="scanner-intro">Look up packaged food from Open Food Facts and USDA FoodData Central. Point your camera at the barcode to scan it.</p>
         <div class="camera-frame" id="camera-frame">
           <div id="camera-reader"></div>
           <div class="camera-placeholder" id="camera-placeholder"><span class="camera-symbol" aria-hidden="true">▤</span><span id="camera-message">Your camera is ready when you are.</span></div>
@@ -145,25 +150,134 @@
         </form>
         <p class="form-error" id="barcode-error" role="alert"></p>
         <div class="lookup-result" id="lookup-result" hidden></div>
-        <p class="form-note">Product data is provided by Open Food Facts and may be incomplete.</p>
+        <p class="form-note">Product data comes from public food databases and may be incomplete.</p>
       </section>
     </div>
 
     <div class="modal-backdrop" id="settings-modal" hidden>
       <section class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
         <div class="modal-header">
-          <div><p class="eyebrow">MAKE IT YOURS</p><h2 id="settings-modal-title">Daily goals</h2></div>
+          <div><p class="eyebrow">MAKE IT YOURS</p><h2 id="settings-modal-title">Settings</h2></div>
           <button class="icon-button close-button" type="button" data-close aria-label="Close dialog">×</button>
         </div>
-        <form id="goals-form">
-          <label>Calories (kcal)<input name="calories" type="number" min="500" max="10000" step="50" required></label>
-          <div class="form-grid three">
-            <label>Protein (g)<input name="protein" type="number" min="1" max="1000" step="1" required></label>
-            <label>Carbs (g)<input name="carbs" type="number" min="1" max="1000" step="1" required></label>
-            <label>Fat (g)<input name="fat" type="number" min="1" max="1000" step="1" required></label>
+        <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+          <button class="settings-tab active" id="settings-tab-goals" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-goals" data-settings-tab="goals">Goals</button>
+          <button class="settings-tab" id="settings-tab-appearance" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-appearance" data-settings-tab="appearance">Appearance</button>
+          <button class="settings-tab" id="settings-tab-account" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-account" data-settings-tab="account">Account</button>
+        </div>
+        <div class="settings-panel" id="settings-panel-goals" role="tabpanel" aria-labelledby="settings-tab-goals" data-settings-panel="goals">
+          <form id="goals-form">
+            <label>Calories (kcal)<input name="calories" type="number" min="500" max="10000" step="50" required></label>
+            <div class="form-grid three">
+              <label>Protein (g)<input name="protein" type="number" min="1" max="1000" step="1" required></label>
+              <label>Carbs (g)<input name="carbs" type="number" min="1" max="1000" step="1" required></label>
+              <label>Fat (g)<input name="fat" type="number" min="1" max="1000" step="1" required></label>
+            </div>
+            <button class="button button-primary button-wide" type="submit">Save daily goals</button>
+          </form>
+        </div>
+        <div class="settings-panel" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" data-settings-panel="appearance" hidden>
+          <div class="setting-row">
+            <div><strong>Dark mode</strong><span>Use a darker color theme across MacroMate.</span></div>
+            <label class="switch" for="theme-toggle">
+              <input id="theme-toggle" type="checkbox" role="switch" aria-label="Enable dark mode">
+              <span class="switch-track" aria-hidden="true"></span>
+            </label>
           </div>
-          <button class="button button-primary button-wide" type="submit">Save daily goals</button>
-        </form>
+        </div>
+        <div class="settings-panel" id="settings-panel-account" role="tabpanel" aria-labelledby="settings-tab-account" data-settings-panel="account" hidden>
+          <p class="form-note account-note">Create an account to sync your food log and goals across devices. You can keep using MacroMate without signing in.</p>
+          <p class="form-error account-message" id="account-message" role="status" aria-live="polite"></p>
+          <div id="account-signed-out">
+            <div id="account-login-panel">
+              <form id="account-auth-form">
+                <label>Username<input name="username" type="text" autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9._-]{3,24}" required></label>
+                <label>Password<input name="password" type="password" minlength="8" autocomplete="current-password" required></label>
+                <button class="button button-primary button-wide" type="submit">Sign in</button>
+              </form>
+              <div class="account-actions account-links">
+                <button class="text-button" id="show-create-account" type="button">Create account</button>
+                <button class="text-button" id="show-password-recovery" type="button">Forgot password?</button>
+              </div>
+            </div>
+            <div id="account-signup-panel" hidden>
+              <form id="account-signup-form">
+                <label>Username<input name="username" type="text" autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9._-]{3,24}" required></label>
+                <label>Email for verification and recovery<input name="email" type="email" autocomplete="email" required></label>
+                <label>Password<input name="password" type="password" minlength="8" autocomplete="new-password" required></label>
+                <p class="form-note">Usernames are 3–24 characters: letters, numbers, periods, underscores, or hyphens.</p>
+                <button class="button button-primary button-wide" type="submit">Create account</button>
+              </form>
+              <button class="text-button" id="show-sign-in" type="button">Already have an account? Sign in</button>
+            </div>
+            <div id="account-recovery-panel" hidden>
+              <form id="password-recovery-form">
+                <label>Email<input name="email" type="email" autocomplete="email" required></label>
+                <p class="form-note">We'll send a password reset link if an account uses this email.</p>
+                <button class="button button-primary button-wide" type="submit">Send recovery email</button>
+              </form>
+              <button class="text-button" id="back-to-sign-in" type="button">Back to sign in</button>
+            </div>
+            <div id="account-reset-panel" hidden>
+              <form id="password-reset-form">
+                <label>New password<input name="password" type="password" minlength="8" autocomplete="new-password" required></label>
+                <button class="button button-primary button-wide" type="submit">Set new password</button>
+              </form>
+            </div>
+          </div>
+          <div id="account-signed-in" hidden>
+            <div class="signed-in-card">
+              <strong>Signed in</strong>
+              <span id="account-username"></span>
+              <span class="sync-status" id="sync-status">Your data syncs to your account.</span>
+            </div>
+            <button class="button button-secondary button-wide" id="retry-sync-button" type="button">Retry sync</button>
+            <button class="button button-secondary button-wide" id="signout-button" type="button">Sign out</button>
+            <section class="goal-setup-section">
+              <div class="goal-setup-heading">
+                <h3>Personalize your daily goals</h3>
+                <p>Use a few details to estimate daily calorie and macro targets. You can review or change them any time.</p>
+              </div>
+              <form id="goal-setup-form">
+                <div class="form-grid">
+                  <label>Age<input name="age" type="number" min="1" max="100" required></label>
+                  <label>Sex used for estimate
+                    <select name="sex" required>
+                      <option value="female">Female</option>
+                      <option value="male">Male</option>
+                      <option value="unspecified">Use midpoint estimate</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="form-grid">
+                  <label>Height (cm)<input name="heightCm" type="number" min="100" max="250" step="0.5" required></label>
+                  <label>Weight (kg)<input name="weightKg" type="number" min="30" max="350" step="0.1" required></label>
+                </div>
+                <label>Activity level
+                  <select name="activityLevel" required>
+                    <option value="sedentary">Mostly sitting</option>
+                    <option value="light">Light activity</option>
+                    <option value="moderate">Moderately active</option>
+                    <option value="high">Very active</option>
+                  </select>
+                </label>
+                <label>Goal
+                  <select name="weightGoal" required>
+                    <option value="maintain">Maintain weight</option>
+                    <option value="lose">Lose weight</option>
+                    <option value="gain">Gain weight</option>
+                  </select>
+                </label>
+                <p class="form-note">These are general estimates, not medical advice. For adults only; if you're under 18, skip this and set goals manually.</p>
+                <p class="form-error" id="goal-setup-error" role="alert"></p>
+                <div class="account-actions">
+                  <button class="button button-primary" type="submit">Calculate my goals</button>
+                  <button class="button button-secondary" id="skip-goal-setup" type="button">Skip for now</button>
+                </div>
+              </form>
+            </section>
+          </div>
+        </div>
       </section>
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>

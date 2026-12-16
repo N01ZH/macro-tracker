@@ -15,16 +15,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Prepare public site
+        run: |
+          mkdir -p _site/third_party
+          cp index.html styles.css app.js supabase-config.js supabase-client.js username-utils.js goal-targets.js food-data-central.js _site/
+          cp third_party/html5-qrcode.min.js third_party/html5-qrcode.LICENSE _site/third_party/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site/
+
   deploy:
+    needs: build
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: ./
       - id: deployment
         uses: actions/deploy-pages@v4

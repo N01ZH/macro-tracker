@@ -1,0 +1,195 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+
+function createAccountApp({ cache, info, guest, remote, get = async () => remote, save = async () => {} }) {
+  const today = new Date();
+  const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const stored = new Map();
+  if (guest) stored.set("macromate.v1.guest", JSON.stringify(guest));
+  const key = "macromate.v1.account.user-1";
+  if (cache) stored.set(key, JSON.stringify({ ...cache, date }));
+  if (info) stored.set(`${key}.sync`, JSON.stringify(info));
+  const elements = new Map();
+  const writes = [];
+  const sandbox = {
+    window: {
+      MacroMateSupabase: {
+        peekSession: () => null,
+        getUserData: get,
+        saveUserData: async (...args) => { writes.push(args); await save(...args); },
+      },
+    },
+    localStorage: {
+      getItem: (name) => stored.get(name) || null,
+      setItem: (name, value) => stored.set(name, String(value)),
+    },
+    document: {
+      getElementById: (id) => {
+        if (!elements.has(id)) elements.set(id, { hidden: false, textContent: "", classList: { toggle() {} } });
+        return elements.get(id);
+      },
+    },
+    crypto: { randomUUID: () => "new-revision" },
+    Date,
+    Intl,
+    console,
+    setTimeout,
+    clearTimeout,
+  };
+  const source = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
+  const listenerStart = source.indexOf('byId("add-food-button").addEventListener');
+  assert.notEqual(listenerStart, -1);
+  const context = vm.createContext(sandbox);
+  vm.runInContext(`${source.slice(0, listenerStart)}
+    render = () => {};
+    renderAccountPanel = () => {};
+    renderGoalSetupForm = () => {};
+    selectSettingsTab = () => {};
+  `, context);
+  return { context, date, writes, stored, elements };
+}
+
+test("a clean stale cache does not restore an entry deleted on another device", async () => {
+  const today = new Date();
+  const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const app = createAccountApp({
+    cache: { entries: [{ id: "deleted", date }] },
+    info: { revision: "old", dirty: false, importedGuestIds: [], pendingGuestIds: [] },
+    remote: { revision: "new", entries: [], goals: {}, profile: null },
+  });
+  const synced = await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context);
+  assert.equal(synced, true);
+  assert.equal(vm.runInContext("state.entries.length", app.context), 0);
+  assert.equal(app.writes.length, 0);
+});
+
+test("keeps unsynced local edits and pauses when the remote revision changed", async () => {
+  const today = new Date();
+  const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const app = createAccountApp({
+    cache: { entries: [{ id: "local", date }] },
+    info: { revision: "old", dirty: true, importedGuestIds: [], pendingGuestIds: [] },
+    remote: { revision: "new", entries: [{ id: "remote", date }], goals: {}, profile: null },
+  });
+  const synced = await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context);
+  assert.equal(synced, false);
+  assert.equal(vm.runInContext("state.entries[0].id", app.context), "local");
+  assert.equal(app.writes.length, 0);
+  assert.match(app.elements.get("account-message").textContent, /not overwritten/);
+});
+
+test("keeps unsynced previous-day entries when reconnecting", async () => {
+  const app = createAccountApp({
+    cache: { entries: [{ id: "offline", date: "2000-01-01" }] },
+    info: { revision: "same", dirty: true, importedGuestIds: [], pendingGuestIds: [] },
+    remote: { revision: "same", entries: [{ id: "old", date: "1999-01-01" }], goals: {}, profile: null },
+  });
+  assert.equal(await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context), true);
+  assert.deepEqual(Array.from(app.writes[0][0].entries, (entry) => entry.id), ["old", "offline"]);
+});
+
+test("serializes an initial sync and a subsequent edit", async () => {
+  let release;
+  const firstWrite = new Promise((resolve) => { release = resolve; });
+  const app = createAccountApp({
+    remote: null,
+    save: async () => { if (app.writes.length === 1) await firstWrite; },
+  });
+  const activation = vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(app.writes.length, 1);
+  vm.runInContext('state.goals.calories = 1800; saveState()', app.context);
+  const nextWrite = vm.runInContext("queueAccountSync()", app.context);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(app.writes.length, 1);
+  release();
+  await Promise.all([activation, nextWrite]);
+  assert.equal(app.writes.length, 2);
+  assert.equal(app.writes[1][1], "new-revision");
+  assert.equal(app.writes[1][0].goals.calories, 1800);
+  vm.runInContext("clearTimeout(cloudSyncTimer)", app.context);
+});
+
+test("keeps guest entries for retry after an initial offline sign-in", async () => {
+  let online = false;
+  const app = createAccountApp({
+    get: async () => { if (!online) throw new Error("offline"); return null; },
+  });
+  const guest = { entries: [{ id: "guest", date: app.date }], goals: {}, profile: null };
+  app.context.guest = guest;
+  assert.equal(await vm.runInContext('activateAccount({ id: "user-1" }, { guestData: guest })', app.context), false);
+  online = true;
+  assert.equal(await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context), true);
+  assert.equal(app.writes[0][0].entries[0].id, "guest");
+  assert.deepEqual(JSON.parse(app.stored.get("macromate.v1.account.user-1.sync")).importedGuestIds, ["guest"]);
+});
+
+test("imports guest history without deleting it from guest storage", async () => {
+  const guest = { entries: [{ id: "guest-old", date: "2000-01-01" }], goals: {}, profile: null };
+  const app = createAccountApp({ guest, remote: { revision: "same", entries: [], goals: {}, profile: null } });
+  vm.runInContext('state.entries = [{ id: "guest-today", date: state.date }]', app.context);
+  assert.equal(await vm.runInContext('activateAccount({ id: "user-1" }, { guestData: JSON.parse(serializedState()) })', app.context), true);
+  assert.deepEqual(Array.from(app.writes[0][0].entries, (entry) => entry.id), ["guest-old", "guest-today"]);
+  assert.deepEqual(JSON.parse(app.stored.get("macromate.v1.guest")).entries.map((entry) => entry.id), ["guest-old", "guest-today"]);
+});
+
+test("retains guest history on offline activation with an existing account cache", async () => {
+  let online = false;
+  const guest = { entries: [{ id: "guest-old", date: "2000-01-01" }], goals: {}, profile: null };
+  const app = createAccountApp({
+    guest,
+    cache: { entries: [{ id: "account-old", date: "1999-01-01" }] },
+    info: { revision: "same", dirty: false, importedGuestIds: [], pendingGuestIds: [] },
+    get: async () => {
+      if (!online) throw new Error("offline");
+      return { revision: "same", entries: [{ id: "account-old", date: "1999-01-01" }], goals: {}, profile: null };
+    },
+  });
+  vm.runInContext('state.entries = [{ id: "guest-today", date: state.date }]', app.context);
+  assert.equal(await vm.runInContext('activateAccount({ id: "user-1" }, { guestData: JSON.parse(serializedState()) })', app.context), false);
+  online = true;
+  assert.equal(await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context), true);
+  assert.deepEqual(Array.from(app.writes[0][0].entries, (entry) => entry.id), ["account-old", "guest-old", "guest-today"]);
+  assert.deepEqual(JSON.parse(app.stored.get("macromate.v1.guest")).entries.map((entry) => entry.id), ["guest-old", "guest-today"]);
+});
+
+test("rolls over at midnight before adding food and retains the previous day", () => {
+  const app = createAccountApp({});
+  let now = new Date(2026, 1, 1, 23, 59).getTime();
+  app.context.Date = class extends Date {
+    constructor(...args) { super(...(args.length ? args : [now])); }
+  };
+  vm.runInContext(`
+    state.date = getLocalDateKey(new Date());
+    state.entries = [{ id: "yesterday", date: state.date }];
+  `, app.context);
+  now = new Date(2026, 1, 2, 0, 1).getTime();
+  vm.runInContext('addEntry({ name: "Breakfast", calories: 100, protein: 1, carbs: 2, fat: 3 }, 100)', app.context);
+  assert.equal(vm.runInContext("state.date", app.context), "2026-02-02");
+  assert.equal(vm.runInContext("state.entries[0].date", app.context), "2026-02-02");
+  const saved = JSON.parse(app.stored.get("macromate.v1.guest"));
+  assert.deepEqual(saved.entries.map((entry) => [entry.id, entry.date]), [
+    ["yesterday", "2026-02-01"],
+    ["new-revision", "2026-02-02"],
+  ]);
+});
+
+test("date refresh preserves earlier account entries for the next sync", async () => {
+  const app = createAccountApp({ remote: { revision: "same", entries: [], goals: {}, profile: null } });
+  await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context);
+  vm.runInContext(`
+    state.date = "2000-01-01";
+    state.entries = [{ id: "earlier", date: state.date }];
+    refreshDate();
+  `, app.context);
+  await vm.runInContext("queueAccountSync()", app.context);
+  assert.equal(app.writes[0][0].entries[0].id, "earlier");
+  assert.equal(app.writes[0][0].entries[0].date, "2000-01-01");
+  assert.equal(vm.runInContext("state.entries.length", app.context), 0);
+  vm.runInContext("clearTimeout(cloudSyncTimer)", app.context);
+});

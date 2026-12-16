@@ -1,6 +1,6 @@
 # MacroMate
 
-A responsive daily food and macro tracker. Add food manually or look up a packaged product by barcode using the Open Food Facts API. Food logs and goals are stored in the browser on the current device.
+A responsive daily food and macro tracker. Add food manually or look up a packaged product by barcode using Open Food Facts and USDA FoodData Central. Guest data stays in the browser; signed-in users can sync food logs and goals with Supabase.
 
 ## Run locally
 
@@ -14,7 +14,7 @@ Then visit `http://localhost:8000`. Camera access requires a secure context: use
 
 ## Barcode scanning
 
-Camera scanning uses a locally hosted, pinned html5-qrcode 2.3.8 release to read EAN/UPC barcodes across mobile browsers. Camera access requires HTTPS and permission from the browser. If the camera is unavailable, enter the barcode digits in the lookup field. Product and nutrition information comes from [Open Food Facts](https://world.openfoodfacts.org/), so some products may be missing or have incomplete nutrition data. Camera frames are decoded in the browser and are not uploaded. The scanner library is [html5-qrcode](https://github.com/mebjas/html5-qrcode) by mebjas, licensed under Apache 2.0; its license is included in `third_party/`.
+Camera scanning uses a locally hosted, pinned html5-qrcode 2.3.8 release to read EAN/UPC barcodes across mobile browsers. Camera access requires HTTPS and permission from the browser. If the camera is unavailable, enter the barcode digits in the lookup field. Lookups try [Open Food Facts](https://world.openfoodfacts.org/) first, then [USDA FoodData Central](https://fdc.nal.usda.gov/). Products without complete calories, protein, carbohydrate, and fat data are skipped rather than treating missing values as zero. USDA label nutrients are converted from the stated serving to 100 g/ml; its food nutrients are reported per 100 g. The USDA API uses a shared demo quota, so requests may be rate-limited. Some products may be missing, and nutrition data can differ by market and package. Camera frames are decoded in the browser and are not uploaded. The scanner library is [html5-qrcode](https://github.com/mebjas/html5-qrcode) by mebjas, licensed under Apache 2.0; its license is included in `third_party/`.
 
 ## Deploy with GitHub Pages
 
@@ -22,4 +22,35 @@ The workflow in `.github/workflows/pages.yml` deploys the site on every push to 
 
 ## Data and privacy
 
-Food entries and nutrition goals are kept in local browser storage and are not synced between devices. Barcode lookups send the barcode to Open Food Facts.
+Guest food entries and goals are kept in local browser storage and are not synced between devices. Signed-in account data is stored in Supabase behind user-specific row-level security and cached locally. Barcode lookups send the barcode to Open Food Facts and, if no match is found there, USDA FoodData Central.
+
+## Accounts and cross-device sync
+
+The Account tab lets users register with a username, email, and password, then sign in using only their username and password. Email is retained for verification and password recovery. Usernames are case-insensitive, 3–24 characters, and may contain letters, numbers, periods, underscores, and hyphens. To enable accounts:
+
+1. Create a Supabase project.
+2. In the Supabase SQL Editor, run `supabase-schema.sql`. It creates per-user data and username profile tables with row-level security, plus private rate-limit storage for username sign-in. Existing installations must run the updated schema to add the `revision` column before using sync.
+3. In **Authentication → URL Configuration**, set the Site URL to `https://n01zh.github.io/macro-tracker/` and allow that URL as a redirect URL. If you host the site elsewhere, use that site's URL instead. Enable email confirmation if you want signups verified before first sign-in.
+4. Deploy the username lookup Edge Function with the Supabase CLI. It keeps Supabase's default JWT verification enabled; use the project's legacy anon JWT key for the Edge Function client key:
+
+   ```sh
+   supabase login
+   supabase link --project-ref YOUR_PROJECT_REF
+   supabase secrets set SUPABASE_SERVICE_ROLE_KEY=YOUR_SERVICE_ROLE_KEY
+   supabase functions deploy sign-in-with-username
+   ```
+
+   Supabase provides `SUPABASE_URL` and `SUPABASE_ANON_KEY` to Edge Functions. Check the deployed function's settings and add `SUPABASE_SERVICE_ROLE_KEY` as a secret if it is not already provided.
+5. Copy the project URL and the same legacy anon JWT key from **Project Settings → API** into `supabase-config.js`, then publish the site. Do not use the newer opaque publishable key for this function while JWT verification is enabled.
+
+The legacy anon JWT key is intended for browser use; access to personal account data is restricted by row-level security. The Edge Function resolves a username to its auth account server-side, returns generic credential errors, and rate-limits attempts to 8 per username/IP and 30 per IP per 15-minute window. It does not disclose an email during username lookup. Password recovery asks for the account email and sends Supabase's recovery link. Never put a service-role key in browser code or in the repository. Guest mode remains available, and local foods are merged into an account on sign-in without duplicating entries. Existing account goals take precedence.
+
+For account confirmation and password recovery, open the email link in the same browser where you requested it, within 24 hours. Links not tied to a request in that browser are rejected to prevent unauthorized session switching.
+
+If syncing fails, changes remain in the browser and **Retry sync** retries them. If another device changed the same account since the local edits were made, sync pauses instead of overwriting either copy. Automatic conflict resolution is not available; record the local changes and reconcile them with the account data before clearing local browser data. Signing out does not delete the account's cached changes.
+
+After account creation, users can optionally estimate adult daily goals using age, sex, height, weight, activity level, and weight goal. The estimates use the Mifflin–St Jeor resting-energy equation, activity multipliers, a modest 250 kcal goal adjustment, protein at 1.6 g/kg, and fat at 30% of calories; carbohydrate fills the remaining energy. These are general estimates, not medical advice. Personalized estimates are not offered to users under 18; they can skip setup and enter goals manually.
+
+## Tests
+
+Run the focused tests with `node --test tests/*.test.js`.
