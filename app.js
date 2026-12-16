@@ -256,7 +256,6 @@ async function lookupBarcode(barcode) {
 
 async function startCamera() {
   const message = byId("camera-message");
-  const frame = byId("camera-frame");
   const button = byId("camera-start");
   if (cameraStarting) return;
   if (!window.Html5Qrcode || !window.Html5QrcodeSupportedFormats) {
@@ -288,7 +287,10 @@ async function startCamera() {
       { facingMode: "environment" },
       {
         fps: 10,
-        qrbox: { width: 280, height: 110 },
+        qrbox: (width, height) => ({
+          width: Math.min(280, Math.floor(width * 0.88)),
+          height: Math.min(110, Math.floor(height * 0.68)),
+        }),
         aspectRatio: 1.777778,
         rememberLastUsedCamera: false,
       },
@@ -305,7 +307,6 @@ async function startCamera() {
       await stopCamera();
       return;
     }
-    frame.classList.add("scanning");
     button.textContent = "Camera on — hold barcode in view";
   } catch (error) {
     console.error("Could not start barcode camera:", error);
@@ -335,7 +336,6 @@ async function stopCamera() {
       }
     }
   }
-  byId("camera-frame").classList.remove("scanning");
   byId("camera-placeholder").hidden = false;
   byId("camera-start").disabled = cameraStarting;
   if (!cameraStarting) byId("camera-start").textContent = "Open camera";
