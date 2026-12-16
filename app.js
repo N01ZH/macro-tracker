@@ -5,9 +5,10 @@ const DEFAULT_GOALS = { calories: 2000, protein: 150, carbs: 220, fat: 65 };
 const MACROS = ["protein", "carbs", "fat"];
 const state = loadState();
 let activeBarcodeProduct = null;
-let cameraStream = null;
-let barcodeDetector = null;
-let scanFrame = null;
+let cameraScanner = null;
+let cameraStarting = false;
+let cameraCancelled = false;
+let barcodeFound = false;
 let toastTimer = null;
 
 const byId = (id) => document.getElementById(id);
@@ -255,81 +256,89 @@ async function lookupBarcode(barcode) {
 
 async function startCamera() {
   const message = byId("camera-message");
-  const video = byId("camera-video");
   const frame = byId("camera-frame");
   const button = byId("camera-start");
-  if (!("BarcodeDetector" in window)) {
-    message.textContent = "This browser can't scan barcodes yet. Enter the barcode number below instead.";
-    showToast("Camera barcode scanning isn't supported in this browser.");
+  if (cameraStarting) return;
+  if (!window.Html5Qrcode || !window.Html5QrcodeSupportedFormats) {
+    message.textContent = "The scanner couldn't load. Check your internet connection or enter the barcode below.";
+    showToast("Couldn't load the barcode scanner. You can enter the barcode instead.");
     return;
   }
   if (!navigator.mediaDevices?.getUserMedia) {
     message.textContent = "Camera access needs a secure connection (HTTPS). Enter the barcode number below.";
     return;
   }
+  cameraStarting = true;
+  cameraCancelled = false;
+  barcodeFound = false;
+  button.disabled = true;
+  button.textContent = "Starting camera…";
   try {
-    const formats = await BarcodeDetector.getSupportedFormats();
-    const supportedFormats = ["ean_13", "ean_8", "upc_a", "upc_e"].filter((format) => formats.includes(format));
-    if (!supportedFormats.length) {
-      message.textContent = "Barcode scanning isn't available here. Enter the barcode number below.";
+    cameraScanner = new Html5Qrcode("camera-reader", {
+      formatsToSupport: [
+        Html5QrcodeSupportedFormats.EAN_13,
+        Html5QrcodeSupportedFormats.EAN_8,
+        Html5QrcodeSupportedFormats.UPC_A,
+        Html5QrcodeSupportedFormats.UPC_E,
+      ],
+      verbose: false,
+    });
+    byId("camera-placeholder").hidden = true;
+    await cameraScanner.start(
+      { facingMode: "environment" },
+      {
+        fps: 10,
+        qrbox: { width: 280, height: 110 },
+        aspectRatio: 1.777778,
+        rememberLastUsedCamera: false,
+      },
+      (decodedText) => {
+        if (barcodeFound || !/^[0-9]{8,14}$/.test(decodedText)) return;
+        barcodeFound = true;
+        byId("barcode-input").value = decodedText;
+        stopCamera();
+        lookupBarcode(decodedText);
+      },
+      () => {},
+    );
+    if (cameraCancelled || byId("scanner-modal").hidden) {
+      await stopCamera();
       return;
     }
-    barcodeDetector = new BarcodeDetector({ formats: supportedFormats });
-    cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
-    video.srcObject = cameraStream;
-    video.classList.add("active");
     frame.classList.add("scanning");
-    byId("camera-placeholder").hidden = true;
     button.textContent = "Camera on — hold barcode in view";
-    button.disabled = true;
-    await video.play();
-    scanFrame = requestAnimationFrame(scanForBarcode);
   } catch (error) {
     console.error("Could not start barcode camera:", error);
-    message.textContent = error.name === "NotAllowedError"
-      ? "Camera permission was denied. You can still type the barcode below."
-      : "Couldn't start your camera. You can still type the barcode below.";
-    stopCamera();
+    message.textContent = error.name === "NotAllowedError" || error.name === "PermissionDeniedError"
+      ? "Camera permission was denied. Allow camera access in your browser settings, then try again."
+      : error.name === "NotFoundError"
+        ? "No camera was found. You can still type the barcode below."
+        : "Couldn't start your camera. Check camera permissions and try again.";
+    cameraStarting = false;
+    await stopCamera();
+  } finally {
+    cameraStarting = false;
   }
 }
 
-async function scanForBarcode() {
-  const video = byId("camera-video");
-  if (!cameraStream || video.readyState < 2) {
-    scanFrame = requestAnimationFrame(scanForBarcode);
-    return;
-  }
-  try {
-    const detections = await barcodeDetector.detect(video);
-    const barcode = detections.find((detection) => /^[0-9]{8,14}$/.test(detection.rawValue));
-    if (barcode) {
-      byId("barcode-input").value = barcode.rawValue;
-      stopCamera();
-      await lookupBarcode(barcode.rawValue);
-      return;
+async function stopCamera() {
+  cameraCancelled = true;
+  if (cameraScanner) {
+    const scanner = cameraScanner;
+    if (scanner.isScanning || !cameraStarting) {
+      cameraScanner = null;
+      try {
+        if (scanner.isScanning) await scanner.stop();
+        scanner.clear();
+      } catch (error) {
+        console.error("Could not stop barcode camera cleanly:", error);
+      }
     }
-  } catch (error) {
-    console.error("Barcode scan failed:", error);
-    byId("camera-message").textContent = "Couldn't read this barcode. Try typing its number below.";
-    stopCamera();
-    return;
   }
-  scanFrame = requestAnimationFrame(scanForBarcode);
-}
-
-function stopCamera() {
-  if (scanFrame !== null) cancelAnimationFrame(scanFrame);
-  scanFrame = null;
-  if (cameraStream) cameraStream.getTracks().forEach((track) => track.stop());
-  cameraStream = null;
-  const video = byId("camera-video");
-  video.pause();
-  video.srcObject = null;
-  video.classList.remove("active");
   byId("camera-frame").classList.remove("scanning");
   byId("camera-placeholder").hidden = false;
-  byId("camera-start").disabled = false;
-  byId("camera-start").textContent = "Open camera";
+  byId("camera-start").disabled = cameraStarting;
+  if (!cameraStarting) byId("camera-start").textContent = "Open camera";
 }
 
 byId("add-food-button").addEventListener("click", () => {

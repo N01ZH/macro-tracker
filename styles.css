@@ -123,8 +123,9 @@ form input:focus { border-color: #8cb8a1; box-shadow: 0 0 0 3px #e6f2e9; }
 .scanner-modal { width: min(100%, 480px); }
 .scanner-intro { margin: -8px 0 15px; color: #7d8981; font-size: 11px; line-height: 1.6; }
 .camera-frame { position: relative; height: 180px; overflow: hidden; display: grid; place-items: center; margin-bottom: 11px; border: 1px solid #e5ebe4; border-radius: 9px; background: #f2f5ef; }
-.camera-frame video { width: 100%; height: 100%; display: none; object-fit: cover; }
-.camera-frame video.active { display: block; }
+.camera-frame #camera-reader { width: 100%; height: 100%; }
+.camera-frame #camera-reader video { width: 100%; height: 100%; object-fit: cover; }
+.camera-frame #camera-reader canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .camera-placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 9px; color: #829087; font-size: 11px; }
 .camera-symbol { color: #678a72; font-size: 28px; }
 .scan-line { position: absolute; top: 50%; left: 15%; width: 70%; height: 1px; display: none; background: #d88564; box-shadow: 0 0 10px #d88564; }

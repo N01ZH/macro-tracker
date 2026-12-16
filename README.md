@@ -14,7 +14,7 @@ Then visit `http://localhost:8000`. Camera access requires a secure context: use
 
 ## Barcode scanning
 
-Camera scanning uses the browser's built-in `BarcodeDetector` API for EAN/UPC codes. Browser support varies; when it is unavailable, enter the barcode digits in the lookup field. Product and nutrition information comes from [Open Food Facts](https://world.openfoodfacts.org/), so some products may be missing or have incomplete nutrition data.
+Camera scanning uses a locally hosted, pinned html5-qrcode 2.3.8 release to read EAN/UPC barcodes across mobile browsers. Camera access requires HTTPS and permission from the browser. If the camera is unavailable, enter the barcode digits in the lookup field. Product and nutrition information comes from [Open Food Facts](https://world.openfoodfacts.org/), so some products may be missing or have incomplete nutrition data. Camera frames are decoded in the browser and are not uploaded. The scanner library is [html5-qrcode](https://github.com/mebjas/html5-qrcode) by mebjas, licensed under Apache 2.0; its license is included in `third_party/`.
 
 ## Deploy with GitHub Pages
 

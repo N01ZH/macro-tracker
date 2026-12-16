@@ -8,6 +8,7 @@
     <title>MacroMate — Daily nutrition</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="styles.css">
+    <script src="third_party/html5-qrcode.min.js" defer></script>
     <script src="app.js" defer></script>
   </head>
   <body>
@@ -130,9 +131,9 @@
           <div><p class="eyebrow">QUICK ADD</p><h2 id="scanner-modal-title">Scan a barcode</h2></div>
           <button class="icon-button close-button" type="button" data-close aria-label="Close dialog">×</button>
         </div>
-        <p class="scanner-intro">Look up packaged food from the Open Food Facts database. Camera scanning works in browsers that support barcode detection.</p>
+        <p class="scanner-intro">Look up packaged food from the Open Food Facts database. Point your camera at the barcode to scan it.</p>
         <div class="camera-frame" id="camera-frame">
-          <video id="camera-video" playsinline muted></video>
+          <div id="camera-reader"></div>
           <div class="camera-placeholder" id="camera-placeholder"><span class="camera-symbol" aria-hidden="true">▤</span><span id="camera-message">Your camera is ready when you are.</span></div>
           <div class="scan-line" aria-hidden="true"></div>
         </div>
