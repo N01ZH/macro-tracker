@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const proteinQuality = require("../protein-quality.js");
 
 test("food units cannot inject HTML into the food log", () => {
   const elements = new Map();
@@ -15,7 +16,7 @@ test("food units cannot inject HTML into the food log", () => {
     querySelector() { return { textContent: "" }; },
   });
   const context = vm.createContext({
-    window: { MacroMateSupabase: { peekSession: () => null } },
+    window: { MacroMateSupabase: { peekSession: () => null }, MacroTrackerProteinQuality: proteinQuality },
     localStorage: { getItem: () => null },
     document: {
       getElementById(id) {

@@ -1,6 +1,6 @@
-# MacroMate
+# MacroTracker
 
-A responsive daily food and macro tracker. Add food manually or look up a packaged product by barcode using Open Food Facts and USDA FoodData Central. Guest data stays in the browser; signed-in users can sync food logs and goals with Supabase.
+A responsive daily food and macro tracker. Add or edit food manually, look up a packaged product by barcode, review week/month/lifetime nutrition charts, and track estimated protein quality. Guest data stays in the browser; signed-in users can sync food logs and goals with Supabase.
 
 ## Run locally
 
@@ -22,7 +22,7 @@ The workflow in `.github/workflows/pages.yml` deploys the site on every push to 
 
 ## Data and privacy
 
-Guest food entries and goals are kept in local browser storage and are not synced between devices. Signed-in account data is stored in Supabase behind user-specific row-level security and cached locally. Barcode lookups send the barcode to Open Food Facts and, if no match is found there, USDA FoodData Central.
+Guest food entries, goals, and any personalized profile details are kept in local browser storage and are not synced between devices. Signed-in account data is stored in Supabase behind user-specific row-level security and cached locally. Barcode lookups send the barcode to Open Food Facts and, if no match is found there, USDA FoodData Central.
 
 ## Accounts and cross-device sync
 
@@ -49,7 +49,9 @@ For account confirmation and password recovery, open the email link in the same 
 
 If syncing fails, changes remain in the browser and **Retry sync** retries them. If another device changed the same account since the local edits were made, sync pauses instead of overwriting either copy. Automatic conflict resolution is not available; record the local changes and reconcile them with the account data before clearing local browser data. Signing out does not delete the account's cached changes.
 
-After account creation, users can optionally estimate adult daily goals using age, sex, height, weight, activity level, and weight goal. The estimates use the Mifflin–St Jeor resting-energy equation, activity multipliers, a modest 250 kcal goal adjustment, protein at 1.6 g/kg, and fat at 30% of calories; carbohydrate fills the remaining energy. These are general estimates, not medical advice. Personalized estimates are not offered to users under 18; they can skip setup and enter goals manually.
+Personalized goals are available in the Goals tab in guest or signed-in mode. Users can set up once using date of birth, sex, height, weight, everyday activity, training type, and weight goal. Age is derived from the birthdate and goals are recalculated when age changes; sex, height, and birthdate stay tucked away until **Change profile details** is selected. The calorie estimate uses the Mifflin–St Jeor resting-energy equation, activity multipliers, and a modest 250 kcal goal adjustment. Protein is estimated at 1.2 g/kg for no structured training, 1.4 g/kg for endurance, and 1.6 g/kg for strength or sports; fat is set to 30% of calories and carbohydrate fills the remaining energy. These are general estimates, not medical advice. Personalized estimates are not offered to users under 18; they can skip setup and enter goals manually.
+
+Nutrition analytics compare logged days with the current goals. Missing days are omitted from averages; the lifetime chart groups averages by month. Protein quality is a rough estimate based on product names, brand text, and ingredient statements for signals such as collagen, gelatin, and added amino acids. Food labels and public databases may not include enough detail to determine amino-acid quality, so the estimate can be overridden while adding or editing a food.
 
 ## Tests
 

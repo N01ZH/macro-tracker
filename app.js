@@ -6,6 +6,13 @@ const ACCOUNT_STORAGE_PREFIX = "macromate.v1.account.";
 const THEME_STORAGE_KEY = "macromate.theme";
 const DEFAULT_GOALS = { calories: 2000, protein: 150, carbs: 220, fat: 65 };
 const MACROS = ["protein", "carbs", "fat"];
+const PROFILE_PROTEIN_FACTORS = { general: 1.2, endurance: 1.4, strength: 1.6, sports: 1.6 };
+const ANALYTICS_METRICS = {
+  calories: { label: "Calories", unit: "kcal" },
+  protein: { label: "Protein", unit: "g" },
+  carbs: { label: "Carbohydrates", unit: "g" },
+  fat: { label: "Fat", unit: "g" },
+};
 const initialSession = window.MacroMateSupabase.peekSession();
 let currentUser = initialSession?.user || null;
 let activeStorageKey = currentUser
@@ -26,6 +33,10 @@ let syncInfo = null;
 let editCount = 0;
 let activationGeneration = 0;
 let toastTimer = null;
+let editingEntryId = null;
+let editingGoalProfile = false;
+let analyticsRange = "week";
+let analyticsMetric = "calories";
 
 const byId = (id) => document.getElementById(id);
 const modals = ["food-modal", "scanner-modal", "settings-modal"].map(byId);
@@ -81,8 +92,11 @@ function rolloverDate() {
 }
 
 function refreshDate() {
-  if (!rolloverDate()) return;
-  saveState();
+  const rolledOver = rolloverDate();
+  const age = state.profile?.birthDate ? calculateAgeFromBirthDate(state.profile.birthDate) : null;
+  const ageChanged = age !== null && age !== state.profile.calculatedAge;
+  if (!rolledOver && !ageChanged) return;
+  if (rolledOver) saveState();
   render();
 }
 
@@ -112,7 +126,7 @@ function scheduleAccountSync() {
   cloudSyncTimer = setTimeout(() => {
     cloudSyncTimer = null;
     queueAccountSync().catch((error) => {
-      console.error("Could not sync MacroMate data:", error);
+      console.error("Could not sync MacroTracker data:", error);
       if (error.message.startsWith("Sync conflict:")) cloudSyncReady = false;
       const message = error.message.startsWith("Sync conflict:")
         ? "Account data changed on another device. Your local changes are saved here and have not overwritten it."
@@ -208,7 +222,7 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
     remoteData = await window.MacroMateSupabase.getUserData(user.id);
   } catch (error) {
     if (activation !== activationGeneration) return false;
-    console.error("Could not load MacroMate account data:", error);
+    console.error("Could not load MacroTracker account data:", error);
     if (editCount === activationEditCount) {
       if (accountCacheExists) applyState(accountCache);
       else if (guestData && !bootstrap) {
@@ -263,7 +277,7 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
   } catch (error) {
     if (activation !== activationGeneration) return false;
     cloudSyncReady = false;
-    console.error("Could not save MacroMate account data:", error);
+    console.error("Could not save MacroTracker account data:", error);
     setAccountMessage("Signed in, but account data could not be synced. Your changes remain on this device.", true);
     byId("sync-status").textContent = "Cloud sync is unavailable.";
     return false;
@@ -271,8 +285,8 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
   if (activation !== activationGeneration) return false;
   setAccountMessage("");
   if (!remoteData && !bootstrap && !guestData?.profile) {
-    selectSettingsTab("account");
-    byId("goal-setup-form").elements.age.focus();
+    selectSettingsTab("goals");
+    byId("goal-setup-form").elements.birthDate.focus();
   }
   return true;
 }
@@ -307,7 +321,7 @@ function renderAccountPanel() {
   const signedIn = Boolean(currentUser);
   byId("account-signed-out").hidden = signedIn;
   byId("account-signed-in").hidden = !signedIn;
-  byId("account-username").textContent = currentUser?.user_metadata?.username || "MacroMate user";
+  byId("account-username").textContent = currentUser?.user_metadata?.username || "MacroTracker user";
   if (!signedIn && !window.MacroMateSupabase.isConfigured()) {
     setAccountMessage("Add your Supabase project URL and public anon key as described in the README to enable accounts.", true);
   } else if (signedIn && !cloudSyncReady) {
@@ -332,9 +346,38 @@ function showAccountAuthPanel(panelName) {
 
 function renderGoalSetupForm() {
   const form = byId("goal-setup-form");
-  if (!form || !currentUser || !state.profile || state.profile.goalSetupSkipped) return;
-  for (const key of ["age", "sex", "heightCm", "weightKg", "activityLevel", "weightGoal"]) {
-    if (state.profile[key] !== undefined && form.elements[key]) form.elements[key].value = state.profile[key];
+  if (!form) return;
+  const profile = state.profile;
+  const hasSavedProfile = Boolean(profile && !profile.goalSetupSkipped);
+  const showForm = editingGoalProfile || !profile;
+  form.hidden = !showForm;
+  byId("goal-profile-summary").hidden = !hasSavedProfile || editingGoalProfile;
+  byId("goal-profile-change").hidden = !hasSavedProfile || editingGoalProfile;
+  byId("goal-setup-open").hidden = !profile?.goalSetupSkipped || editingGoalProfile;
+  byId("cancel-goal-profile-edit").hidden = !editingGoalProfile;
+  byId("skip-goal-setup").hidden = hasSavedProfile;
+  if (showForm && profile) {
+    for (const key of ["birthDate", "sex", "heightCm", "weightKg", "activityLevel", "trainingType", "weightGoal"]) {
+      if (profile[key] !== undefined && form.elements[key]) form.elements[key].value = profile[key];
+    }
+  }
+  const birthDateInput = form.elements.birthDate;
+  birthDateInput.max = getLocalDateKey(new Date());
+  if (hasSavedProfile && !editingGoalProfile) {
+    const age = profile.birthDate ? calculateAgeFromBirthDate(profile.birthDate) : profile.age;
+    const sexLabel = { female: "Female", male: "Male", unspecified: "Use midpoint estimate" }[profile.sex] || "not set";
+    const trainingLabel = {
+      general: "No structured training",
+      endurance: "Endurance training",
+      strength: "Gym / weight lifting",
+      sports: "Sports / team training",
+    }[profile.trainingType] || "not set";
+    byId("goal-profile-summary").textContent = [
+      profile.birthDate ? `Date of birth: ${profile.birthDate} (age ${age ?? "unknown"})` : `Age: ${profile.age || "not set"} (add a birthdate to update automatically)`,
+      `Sex: ${sexLabel}`,
+      `Height: ${profile.heightCm || "not set"} cm`,
+      `Training: ${trainingLabel}`,
+    ].join(" · ");
   }
 }
 
@@ -358,7 +401,171 @@ function dateLabel(date, options) {
   return new Intl.DateTimeFormat(undefined, options).format(date);
 }
 
+function calculateAgeFromBirthDate(birthDate, today = new Date()) {
+  if (typeof birthDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return null;
+  const [year, month, day] = birthDate.split("-").map(Number);
+  const birth = new Date(year, month - 1, day);
+  if (birth.getFullYear() !== year || birth.getMonth() !== month - 1 || birth.getDate() !== day) return null;
+  const current = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  if (birth > current) return null;
+  return current.getFullYear() - year - (
+    current.getMonth() < month - 1 || (current.getMonth() === month - 1 && current.getDate() < day) ? 1 : 0
+  );
+}
+
+function calculateProfileGoals(profile, today = new Date()) {
+  const age = calculateAgeFromBirthDate(profile.birthDate, today);
+  if (age === null || age < 18) return null;
+  const goals = window.MacroMateGoalTargets.calculateNutritionGoals({ ...profile, age });
+  const proteinFactor = PROFILE_PROTEIN_FACTORS[profile.trainingType];
+  if (!goals || !proteinFactor) return null;
+  goals.protein = Math.round(Number(profile.weightKg) * proteinFactor);
+  goals.carbs = Math.max(0, Math.round((goals.calories - (goals.protein * 4) - (goals.fat * 9)) / 4));
+  return goals;
+}
+
+function refreshAgeAdjustedGoals() {
+  if (!state.profile?.birthDate) return;
+  const age = calculateAgeFromBirthDate(state.profile.birthDate);
+  if (age === null || age === state.profile.calculatedAge) return;
+  const goals = calculateProfileGoals(state.profile);
+  if (!goals) return;
+  state.profile.calculatedAge = age;
+  state.profile.age = age;
+  state.goals = goals;
+  saveState();
+}
+
+function allFoodEntries() {
+  return mergeEntries(mergeEntries(cloudPastEntries, localPastEntries), state.entries);
+}
+
+function dateFromKey(key) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(key || ""))) return null;
+  const date = new Date(`${key}T12:00:00`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function keyFromDate(date) {
+  return getLocalDateKey(date);
+}
+
+function renderAnalytics() {
+  const entries = allFoodEntries();
+  const today = dateFromKey(state.date) || new Date();
+  const todayKey = keyFromDate(today);
+  const validDates = entries.map((entry) => dateFromKey(entry.date)).filter(Boolean);
+  const earliest = validDates.length
+    ? new Date(Math.min(...validDates.map((date) => date.getTime())))
+    : today;
+  const firstDay = new Date(earliest.getFullYear(), earliest.getMonth(), earliest.getDate());
+  const daysBack = analyticsRange === "week" ? 6 : 29;
+  const start = analyticsRange === "lifetime"
+    ? firstDay
+    : new Date(today.getFullYear(), today.getMonth(), today.getDate() - daysBack);
+  const endKey = todayKey;
+  const totalsByDate = new Map();
+  for (const entry of entries) {
+    const date = dateFromKey(entry.date);
+    if (!date || date < start || entry.date > endKey) continue;
+    const totals = totalsByDate.get(entry.date) || { calories: 0, protein: 0, carbs: 0, fat: 0 };
+    for (const key of ["calories", ...MACROS]) totals[key] += Number(entry[key]) || 0;
+    totalsByDate.set(entry.date, totals);
+  }
+
+  const loggedDays = [...totalsByDate.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const goal = Number(state.goals[analyticsMetric]) || DEFAULT_GOALS[analyticsMetric];
+  const metric = ANALYTICS_METRICS[analyticsMetric] || ANALYTICS_METRICS.calories;
+  const average = loggedDays.length
+    ? loggedDays.reduce((sum, [, totals]) => sum + totals[analyticsMetric], 0) / loggedDays.length
+    : 0;
+  const delta = loggedDays.length ? Math.round((average / goal - 1) * 100) : null;
+  const deltaLabel = delta === null ? "No logs yet" : delta === 0 ? "At goal" : `${delta > 0 ? "+" : ""}${delta}% ${delta > 0 ? "over" : "under"} goal`;
+  byId("analytics-summary").innerHTML = `
+    <article class="analytics-stat"><span>Average per logged day</span><strong>${loggedDays.length ? `${fmt(average)} ${metric.unit}` : "—"}</strong></article>
+    <article class="analytics-stat"><span>Average vs goal</span><strong>${deltaLabel}</strong></article>
+    <article class="analytics-stat"><span>Days with food logged</span><strong>${loggedDays.length}</strong></article>`;
+
+  let chartRecords;
+  let chartTitle;
+  if (analyticsRange === "lifetime") {
+    const recordsByMonth = new Map();
+    const firstMonth = new Date(start.getFullYear(), start.getMonth(), 1);
+    for (let month = new Date(firstMonth); month <= today; month.setMonth(month.getMonth() + 1)) {
+      const monthKey = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
+      recordsByMonth.set(monthKey, { total: 0, days: 0 });
+    }
+    for (const [date, totals] of loggedDays) {
+      const key = date.slice(0, 7);
+      const record = recordsByMonth.get(key);
+      if (record) {
+        record.total += totals[analyticsMetric];
+        record.days += 1;
+      }
+    }
+    chartRecords = [...recordsByMonth].map(([key, record]) => ({
+      label: dateLabel(new Date(`${key}-01T12:00:00`), { month: "short", year: "2-digit" }),
+      percent: record.days ? (record.total / record.days / goal) * 100 : null,
+      detail: record.days ? `${record.days} logged day${record.days === 1 ? "" : "s"}` : "No food logged",
+    }));
+    chartTitle = `Monthly average ${metric.label.toLowerCase()}`;
+  } else {
+    const count = analyticsRange === "week" ? 7 : 30;
+    chartRecords = [];
+    for (let offset = count - 1; offset >= 0; offset -= 1) {
+      const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - offset);
+      const key = keyFromDate(date);
+      const totals = totalsByDate.get(key);
+      chartRecords.push({
+        label: analyticsRange === "week"
+          ? dateLabel(date, { weekday: "short" })
+          : dateLabel(date, { day: "numeric" }),
+        percent: totals ? (totals[analyticsMetric] / goal) * 100 : null,
+        detail: dateLabel(date, { month: "short", day: "numeric" }),
+      });
+    }
+    chartTitle = `Daily ${metric.label.toLowerCase()}`;
+  }
+
+  byId("analytics-chart-title").textContent = chartTitle;
+  const chart = byId("analytics-chart");
+  if (!loggedDays.length) {
+    chart.innerHTML = `<p class="chart-empty">Log food to see your progress here.</p>`;
+  } else {
+    const maximum = Math.max(120, Math.ceil(Math.max(...chartRecords.map((record) => record.percent || 0)) / 20) * 20);
+    const goalPosition = Math.min(100, (100 / maximum) * 100);
+    chart.innerHTML = chartRecords.map((record) => {
+      const percent = record.percent === null ? null : Math.round(record.percent);
+      const height = percent === null ? 0 : Math.min(100, (percent / maximum) * 100);
+      return `<div class="chart-column" title="${record.detail}: ${percent === null ? "no log" : `${percent}% of goal`}">
+        <span class="chart-value">${percent === null ? "—" : `${percent}%`}</span>
+        <div class="chart-plot"><span class="chart-goal-line" style="bottom:${goalPosition}%"></span><span class="chart-bar${percent !== null && percent > 100 ? " over-goal" : ""}" style="height:${height}%"></span></div>
+        <span class="chart-label">${record.label}</span>
+      </div>`;
+    }).join("");
+    chart.setAttribute("aria-label", `${chartTitle}, percentages of current daily goal`);
+  }
+
+  const periodEntries = entries.filter((entry) => {
+    const date = dateFromKey(entry.date);
+    return date && date >= start && entry.date <= endKey;
+  });
+  const periodProtein = periodEntries.reduce((sum, entry) => sum + (Number(entry.protein) || 0), 0);
+  const lowerQualityProtein = periodEntries.reduce((sum, entry) => {
+    const estimate = window.MacroTrackerProteinQuality.estimateProteinQuality({
+      name: entry.name,
+      brand: entry.brand,
+      ingredients: entry.ingredients,
+      override: entry.proteinQualityOverride,
+    });
+    return sum + (estimate.quality === "low" ? Number(entry.protein) || 0 : 0);
+  }, 0);
+  const lowQualityPercent = periodProtein ? Math.round((lowerQualityProtein / periodProtein) * 100) : 0;
+  byId("analytics-quality").innerHTML = `<strong>Protein source estimate</strong><span>${fmt(lowerQualityProtein)} g flagged as potentially lower-quality (${lowQualityPercent}% of logged protein).</span>`;
+}
+
 function render() {
+  refreshAgeAdjustedGoals();
   const date = new Date(`${state.date}T12:00:00`);
   byId("today-label").textContent = `Today, ${dateLabel(date, { month: "short", day: "numeric" })}`;
   byId("date-full").textContent = dateLabel(date, { weekday: "short", month: "short", day: "numeric" });
@@ -367,6 +574,15 @@ function render() {
     for (const key of ["calories", ...MACROS]) sum[key] += Number(entry[key]) || 0;
     return sum;
   }, { calories: 0, protein: 0, carbs: 0, fat: 0 });
+  const lowerQualityProtein = state.entries.reduce((sum, entry) => {
+    const estimate = window.MacroTrackerProteinQuality.estimateProteinQuality({
+      name: entry.name,
+      brand: entry.brand,
+      ingredients: entry.ingredients,
+      override: entry.proteinQualityOverride,
+    });
+    return sum + (estimate.quality === "low" ? Number(entry.protein) || 0 : 0);
+  }, 0);
 
   for (const key of ["calories", ...MACROS]) {
     const goal = Number(state.goals[key]) || DEFAULT_GOALS[key];
@@ -375,6 +591,13 @@ function render() {
     byId(`${key}-total`).textContent = fmt(total);
     byId(`${key}-goal`).textContent = fmt(goal);
     byId(`${key}-bar`).style.width = `${percent}%`;
+    if (key === "protein") {
+      const totalPercent = total > 0 ? Math.min(100, percent) : 0;
+      const lowPercent = total > 0 ? Math.min(totalPercent, (lowerQualityProtein / total) * totalPercent) : 0;
+      byId("protein-low-quality-bar").style.width = `${lowPercent}%`;
+      byId("protein-bar").style.width = `${Math.max(0, totalPercent - lowPercent)}%`;
+      byId("protein-quality-summary").textContent = `${fmt(lowerQualityProtein)} g estimated lower-quality protein`;
+    }
     const progress = byId(`${key}-progress`);
     progress.setAttribute("aria-valuemax", String(goal));
     progress.setAttribute("aria-valuenow", String(Math.round(total)));
@@ -385,6 +608,7 @@ function render() {
   const list = byId("food-list");
   if (!state.entries.length) {
     list.innerHTML = `<div class="empty-state"><span class="empty-icon" aria-hidden="true">＋</span><strong>Nothing on your plate just yet</strong><p>Add your first food to start tracking today's nutrition.</p></div>`;
+    renderAnalytics();
     return;
   }
 
@@ -392,16 +616,26 @@ function render() {
     const row = document.createElement("div");
     row.className = "food-entry";
     const unit = entry.unit === "ml" ? "ml" : "g";
+    const quality = window.MacroTrackerProteinQuality.estimateProteinQuality({
+      name: entry.name,
+      brand: entry.brand,
+      ingredients: entry.ingredients,
+      override: entry.proteinQualityOverride,
+    });
     row.innerHTML = `
-      <div class="food-name"><strong></strong><span>${fmt(entry.amount)} ${unit}${entry.brand ? ` · ${escapeHtml(entry.brand)}` : ""}</span></div>
+      <div class="food-name"><strong></strong><span>${fmt(entry.amount)} ${unit}${entry.brand ? ` · ${escapeHtml(entry.brand)}` : ""}${quality.quality === "low" ? ' · <em class="quality-warning">lower-quality estimate</em>' : ""}</span></div>
       <div class="food-stat"><strong>${fmt(entry.calories)}</strong><span>kcal</span></div>
       <div class="food-stat"><strong>${fmt(entry.protein)} g</strong><span>protein</span></div>
       <div class="food-stat"><strong>${fmt(entry.carbs)} g</strong><span>carbs</span></div>
       <div class="food-stat"><strong>${fmt(entry.fat)} g</strong><span>fat</span></div>
-      <button class="icon-button remove-food" type="button" aria-label="Remove ${escapeHtml(entry.name)}" data-entry-id="${escapeHtml(entry.id)}">×</button>`;
+      <div class="food-actions">
+        <button class="icon-button edit-food" type="button" aria-label="Edit ${escapeHtml(entry.name)}" data-entry-id="${escapeHtml(entry.id)}">Edit</button>
+        <button class="icon-button remove-food" type="button" aria-label="Remove ${escapeHtml(entry.name)}" data-entry-id="${escapeHtml(entry.id)}">×</button>
+      </div>`;
     row.querySelector(".food-name strong").textContent = entry.name;
     return row;
   }));
+  renderAnalytics();
 }
 
 function escapeHtml(text) {
@@ -436,8 +670,10 @@ function addEntry(product, amount) {
     date: state.date,
     name: product.name,
     brand: product.brand || "",
+    ingredients: product.ingredients || "",
     barcode: product.barcode || "",
     unit: product.unit || "g",
+    proteinQualityOverride: product.proteinQualityOverride || "auto",
     amount,
     calories: product.calories * ratio,
     protein: product.protein * ratio,
@@ -446,6 +682,50 @@ function addEntry(product, amount) {
   });
   saveState();
   render();
+}
+
+function openAddFoodForm() {
+  editingEntryId = null;
+  const form = byId("food-form");
+  form.reset();
+  form.elements.amount.value = "100";
+  byId("food-amount-label").textContent = "Amount (g)";
+  byId("food-modal-title").textContent = "Add a food";
+  byId("food-submit-button").textContent = "Add to today's log";
+  resetFormError("food-form-error");
+  showModal(byId("food-modal"));
+}
+
+function openEditFoodForm(entry) {
+  editingEntryId = entry.id;
+  const form = byId("food-form");
+  form.reset();
+  form.elements.name.value = entry.name;
+  form.elements.brand.value = entry.brand || "";
+  form.elements.ingredients.value = entry.ingredients || "";
+  form.elements.proteinQuality.value = entry.proteinQualityOverride || "auto";
+  form.elements.amount.value = entry.amount;
+  byId("food-amount-label").textContent = entry.unit === "ml" ? "Amount (ml)" : "Amount (g)";
+  for (const key of ["calories", ...MACROS]) {
+    form.elements[key].value = (Number(entry[key]) * 100 / Number(entry.amount)).toFixed(1);
+  }
+  byId("food-modal-title").textContent = "Edit food";
+  byId("food-submit-button").textContent = "Save changes";
+  resetFormError("food-form-error");
+  showModal(byId("food-modal"));
+}
+
+function updateFoodEntry(entry, product, amount) {
+  const updated = {
+    ...entry,
+    name: product.name,
+    brand: product.brand,
+    ingredients: product.ingredients,
+    proteinQualityOverride: product.proteinQualityOverride,
+    amount,
+  };
+  for (const key of ["calories", ...MACROS]) updated[key] = product[key] * amount / 100;
+  return updated;
 }
 
 function resetFormError(id) {
@@ -470,6 +750,7 @@ function productFromOpenFoodFacts(data, barcode) {
   return {
     name: productName,
     brand: product.brands ? product.brands.split(",")[0].trim() : "",
+    ingredients: product.ingredients_text || product.ingredients_text_en || "",
     barcode,
     unit: String(product.nutrition_data_per || "").replace(/\s/g, "").toLowerCase() === "100ml" ? "ml" : "g",
     calories,
@@ -482,7 +763,7 @@ function productFromOpenFoodFacts(data, barcode) {
 }
 
 async function lookupOpenFoodFacts(barcode) {
-  const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=product_name,product_name_en,abbreviated_product_name,brands,nutriments,nutrition_data_per,image_front_small_url,image_url`);
+  const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=product_name,product_name_en,abbreviated_product_name,brands,ingredients_text,ingredients_text_en,nutriments,nutrition_data_per,image_front_small_url,image_url`);
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Open Food Facts returned ${response.status}.`);
   const data = await response.json();
@@ -530,6 +811,10 @@ function renderLookupProduct(product) {
     source.textContent = `Data from ${product.source}`;
     info.append(source);
   }
+  const estimate = window.MacroTrackerProteinQuality.estimateProteinQuality(product);
+  const quality = document.createElement("span");
+  quality.textContent = `Protein estimate: ${estimate.reason}`;
+  info.append(quality);
   title.append(info);
   result.append(title);
   const facts = document.createElement("div");
@@ -658,7 +943,7 @@ async function startCamera() {
           width: Math.min(280, Math.floor(width * 0.88)),
           height: Math.min(110, Math.floor(height * 0.68)),
         }),
-        aspectRatio: 1.777778,
+        aspectRatio: 1.333333,
         rememberLastUsedCamera: false,
       },
       (decodedText, result) => {
@@ -674,6 +959,10 @@ async function startCamera() {
       },
       () => {},
     );
+    const video = byId("camera-reader").querySelector("video");
+    if (video?.videoWidth && video?.videoHeight) {
+      byId("camera-frame").style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
+    }
     if (cameraCancelled || byId("scanner-modal").hidden) {
       await stopCamera();
       return;
@@ -708,16 +997,12 @@ async function stopCamera() {
     }
   }
   byId("camera-placeholder").hidden = false;
+  byId("camera-frame").style.aspectRatio = "";
   byId("camera-start").disabled = cameraStarting;
   if (!cameraStarting) byId("camera-start").textContent = "Open camera";
 }
 
-byId("add-food-button").addEventListener("click", () => {
-  byId("food-form").reset();
-  byId("food-form").elements.amount.value = "100";
-  resetFormError("food-form-error");
-  showModal(byId("food-modal"));
-});
+byId("add-food-button").addEventListener("click", openAddFoodForm);
 
 byId("scan-button").addEventListener("click", () => {
   resetFormError("barcode-error");
@@ -772,13 +1057,35 @@ byId("food-form").addEventListener("submit", (event) => {
   const amount = Number(values.amount);
   const nutrition = Object.fromEntries(["calories", ...MACROS].map((key) => [key, Number(values[key])]));
   if (!form.reportValidity()) return;
-  if (amount < 1 || amount > 5000 || Object.values(nutrition).some((value) => !Number.isFinite(value) || value < 0)) {
+  const name = String(values.name).trim();
+  if (!name || amount < 1 || amount > 5000 || Object.values(nutrition).some((value) => !Number.isFinite(value) || value < 0)) {
     byId("food-form-error").textContent = "Check your serving amount and nutrition values.";
     return;
   }
-  addEntry({ name: values.name.trim(), ...nutrition }, amount);
+  const product = {
+    name,
+    brand: String(values.brand || "").trim(),
+    ingredients: String(values.ingredients || "").trim(),
+    proteinQualityOverride: values.proteinQuality || "auto",
+    ...nutrition,
+  };
+  if (editingEntryId) {
+    const entry = state.entries.find((candidate) => candidate.id === editingEntryId);
+    if (!entry) {
+      byId("food-form-error").textContent = "This food is no longer in today's log.";
+      return;
+    }
+    Object.assign(entry, updateFoodEntry(entry, product, amount));
+    saveState();
+    render();
+    editingEntryId = null;
+    closeModal(byId("food-modal"));
+    showToast(`${name} updated.`);
+    return;
+  }
+  addEntry(product, amount);
   closeModal(byId("food-modal"));
-  showToast(`${values.name.trim()} added to today's log.`);
+  showToast(`${name} added to today's log.`);
 });
 
 byId("barcode-form").addEventListener("submit", (event) => {
@@ -826,7 +1133,7 @@ byId("account-auth-form").addEventListener("submit", async (event) => {
     form.reset();
     if (synced) showToast("Signed in. Your food log is synced.");
   } catch (error) {
-    console.error("Could not sign in to MacroMate:", error);
+    console.error("Could not sign in to MacroTracker:", error);
     setAccountMessage(error.message || "Couldn't sign in. Check your details and try again.", true);
   } finally {
     submitButtons.forEach((button) => { button.disabled = false; });
@@ -858,9 +1165,9 @@ byId("account-signup-form").addEventListener("submit", async (event) => {
     }
     const synced = await activateAccount(session.user, { guestData: JSON.parse(serializedState()) });
     form.reset();
-    if (synced) setAccountMessage("Account created. Personalize your daily goals below or skip for now.");
+    if (synced) setAccountMessage("Account created. Personalize your goals from the Goals tab when you're ready.");
   } catch (error) {
-    console.error("Could not create a MacroMate account:", error);
+    console.error("Could not create a MacroTracker account:", error);
     setAccountMessage(error.message || "Couldn't create your account. Check your details and try again.", true);
   } finally {
     button.disabled = false;
@@ -924,7 +1231,7 @@ byId("retry-sync-button").addEventListener("click", async () => {
       byId("sync-status").textContent = "Your data syncs to your account.";
     } else await activateAccount(currentUser, { bootstrap: true });
   } catch (error) {
-    console.error("Could not retry MacroMate sync:", error);
+    console.error("Could not retry MacroTracker sync:", error);
     if (error.message.startsWith("Sync conflict:")) {
       cloudSyncReady = false;
       setAccountMessage("Account data changed on another device. Your local changes are saved here and have not overwritten it.", true);
@@ -956,7 +1263,7 @@ byId("signout-button").addEventListener("click", async () => {
     renderAccountPanel();
     showToast("Signed out. Guest mode is ready.");
   } catch (error) {
-    console.error("Could not sign out of MacroMate:", error);
+    console.error("Could not sign out of MacroTracker:", error);
     setAccountMessage(error.message || "Couldn't sign out. Please try again.", true);
   } finally {
     button.disabled = false;
@@ -974,47 +1281,112 @@ byId("goal-setup-form").addEventListener("submit", (event) => {
   error.textContent = "";
   if (!form.reportValidity()) return;
   const values = Object.fromEntries(new FormData(form));
+  const age = calculateAgeFromBirthDate(values.birthDate);
   const profile = {
-    age: Number(values.age),
+    age,
+    calculatedAge: age,
+    birthDate: values.birthDate,
     sex: values.sex,
     heightCm: Number(values.heightCm),
     weightKg: Number(values.weightKg),
     activityLevel: values.activityLevel,
+    trainingType: values.trainingType,
     weightGoal: values.weightGoal,
     goalSetupSkipped: false,
   };
-  if (profile.age < 18) {
+  if (age === null) {
+    error.textContent = "Enter a valid birthdate that is not in the future.";
+    return;
+  }
+  if (age < 18) {
     error.textContent = "Personalized estimates are for adults only. You can skip this and set goals manually.";
     return;
   }
-  const goals = window.MacroMateGoalTargets.calculateNutritionGoals(profile);
+  const goals = calculateProfileGoals(profile);
   if (!goals) {
     error.textContent = "Check your age, height, weight, and activity selections.";
     return;
   }
   state.profile = profile;
   state.goals = goals;
+  editingGoalProfile = false;
   saveState();
   render();
+  renderGoalSetupForm();
   showToast("Estimated goals saved. You can edit them any time.");
   setAccountMessage("Your estimated goals are ready. Review them in the Goals tab.", false);
 });
 
 byId("skip-goal-setup").addEventListener("click", () => {
+  editingGoalProfile = false;
   state.profile = { goalSetupSkipped: true };
   saveState();
-  setAccountMessage("Setup skipped. You can create or update your goals in the Goals tab.");
+  renderGoalSetupForm();
   showToast("You can personalize your goals later.");
 });
 
 byId("food-list").addEventListener("click", (event) => {
   const button = event.target.closest("[data-entry-id]");
   if (!button) return;
+  if (button.classList.contains("edit-food")) {
+    const entry = state.entries.find((item) => item.id === button.dataset.entryId);
+    if (entry) openEditFoodForm(entry);
+    return;
+  }
   rolloverDate();
   state.entries = state.entries.filter((entry) => entry.id !== button.dataset.entryId);
   saveState();
   render();
   showToast("Food removed from today's log.");
+});
+
+byId("goal-profile-change").addEventListener("click", () => {
+  editingGoalProfile = true;
+  renderGoalSetupForm();
+});
+
+byId("goal-setup-open").addEventListener("click", () => {
+  if (state.profile?.goalSetupSkipped) byId("goal-setup-form").reset();
+  editingGoalProfile = true;
+  renderGoalSetupForm();
+});
+
+byId("cancel-goal-profile-edit").addEventListener("click", () => {
+  editingGoalProfile = false;
+  renderGoalSetupForm();
+});
+
+document.querySelectorAll("[data-main-tab]").forEach((tab) => {
+  tab.addEventListener("click", () => {
+    const selected = tab.dataset.mainTab;
+    document.querySelectorAll("[data-main-tab]").forEach((candidate) => {
+      const active = candidate === tab;
+      candidate.classList.toggle("active", active);
+      candidate.setAttribute("aria-selected", String(active));
+      candidate.tabIndex = active ? 0 : -1;
+    });
+    document.querySelectorAll("[data-main-panel]").forEach((panel) => {
+      panel.hidden = panel.dataset.mainPanel !== selected;
+    });
+    if (selected === "analytics") renderAnalytics();
+  });
+});
+
+document.querySelectorAll("[data-analytics-range]").forEach((tab) => {
+  tab.addEventListener("click", () => {
+    analyticsRange = tab.dataset.analyticsRange;
+    document.querySelectorAll("[data-analytics-range]").forEach((candidate) => {
+      const active = candidate === tab;
+      candidate.classList.toggle("active", active);
+      candidate.setAttribute("aria-selected", String(active));
+    });
+    renderAnalytics();
+  });
+});
+
+byId("analytics-metric").addEventListener("change", (event) => {
+  analyticsMetric = event.currentTarget.value;
+  renderAnalytics();
 });
 
 window.addEventListener("focus", refreshDate);
@@ -1035,7 +1407,7 @@ if (window.MacroMateSupabase.peekSession()?.type === "recovery") {
 }
 if (currentUser) {
   activateAccount(currentUser, { bootstrap: true }).catch((error) => {
-    console.error("Could not restore MacroMate account:", error);
+    console.error("Could not restore MacroTracker account:", error);
     setAccountMessage(error.message || "Couldn't restore your account. Please sign in again.", true);
   });
 } else if (initialSession?.access_token && initialSession.type !== "recovery") {
@@ -1045,7 +1417,7 @@ if (currentUser) {
       return activateAccount(session.user, { guestData: JSON.parse(serializedState()) });
     })
     .catch((error) => {
-      console.error("Could not restore confirmed MacroMate account:", error);
+      console.error("Could not restore confirmed MacroTracker account:", error);
       setAccountMessage("Couldn't restore your account. Please sign in with your username.", true);
     });
 }

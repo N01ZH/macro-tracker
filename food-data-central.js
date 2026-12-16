@@ -79,6 +79,7 @@
     return {
       name: food.description,
       brand: food.brandOwner || food.brandName || "",
+      ingredients: food.ingredients || food.ingredientsText || "",
       barcode: food.gtinUpc || barcode,
       unit: basis?.unit || "g",
       calories: perHundred("calories"),

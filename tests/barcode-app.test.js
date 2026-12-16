@@ -7,12 +7,14 @@ const test = require("node:test");
 const vm = require("node:vm");
 const foodData = require("../food-data-central.js");
 
-function createApp() {
+function createApp({ videoWidth = 0, videoHeight = 0 } = {}) {
   const elements = new Map();
   let scan;
+  let scanOptions;
+  const video = { videoWidth, videoHeight };
   const formats = { EAN_13: 0, EAN_8: 1, UPC_A: 2, UPC_E: 3 };
   class Scanner {
-    async start(_camera, _options, callback) { scan = callback; }
+    async start(_camera, options, callback) { scan = callback; scanOptions = options; }
   }
   const sandbox = {
     window: { MacroMateSupabase: { peekSession: () => null }, Html5Qrcode: Scanner, Html5QrcodeSupportedFormats: formats, MacroFoodDataCentral: foodData },
@@ -22,7 +24,10 @@ function createApp() {
     localStorage: { getItem: () => null },
     document: {
       getElementById(id) {
-        if (!elements.has(id)) elements.set(id, { hidden: false, textContent: "", value: "", querySelector: () => ({}) });
+        if (!elements.has(id)) elements.set(id, {
+          hidden: false, textContent: "", value: "", style: {},
+          querySelector: () => id === "camera-reader" ? video : {},
+        });
         return elements.get(id);
       },
     },
@@ -41,7 +46,7 @@ function createApp() {
     globalThis.realLookupBarcode = lookupBarcode;
     lookupBarcode = (barcode, alternate) => { globalThis.lookup = [barcode, alternate]; };
   `, context);
-  return { context, getScan: () => scan, formats };
+  return { context, getScan: () => scan, getScanOptions: () => scanOptions, formats };
 }
 
 test("scanner expands UPC-E using html5-qrcode result metadata", async () => {
@@ -56,6 +61,18 @@ test("scanner does not expand an EAN-8 barcode", async () => {
   await vm.runInContext("startCamera()", app.context);
   app.getScan()("04252614", { result: { format: { format: app.formats.EAN_8 } } });
   assert.deepEqual(Array.from(app.context.lookup), ["04252614", null]);
+});
+
+test("scanner requests a camera preview aspect ratio that avoids phone letterboxing", async () => {
+  const app = createApp();
+  await vm.runInContext("startCamera()", app.context);
+  assert.equal(app.getScanOptions().aspectRatio, 1.333333);
+});
+
+test("camera preview frame follows the actual video dimensions", async () => {
+  const app = createApp({ videoWidth: 1920, videoHeight: 1080 });
+  await vm.runInContext("startCamera()", app.context);
+  assert.equal(app.context.document.getElementById("camera-frame").style.aspectRatio, "1920 / 1080");
 });
 
 test("Open Food Facts rejects incomplete macros but accepts zero values", () => {

@@ -1,0 +1,132 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+const goalTargets = require("../goal-targets.js");
+const proteinQuality = require("../protein-quality.js");
+
+function createApp() {
+  const elements = new Map();
+  const field = () => ({ value: "" });
+  const form = {
+    elements: {
+      name: field(), brand: field(), ingredients: field(), proteinQuality: field(), amount: field(),
+      calories: field(), protein: field(), carbs: field(), fat: field(),
+    },
+    values: {},
+    reportValidity: () => true,
+    addEventListener(type, handler) { this.handlers ||= {}; this.handlers[type] = handler; },
+    reset() {},
+  };
+  elements.set("food-form", form);
+  const foodList = { addEventListener(type, handler) { this.handlers ||= {}; this.handlers[type] = handler; } };
+  elements.set("food-list", foodList);
+  const context = vm.createContext({
+    window: {
+      MacroMateSupabase: { peekSession: () => null },
+      MacroMateGoalTargets: goalTargets,
+      MacroTrackerProteinQuality: proteinQuality,
+    },
+    localStorage: { getItem: () => null, setItem() {} },
+    document: {
+      getElementById(id) {
+        if (!elements.has(id)) elements.set(id, {
+          hidden: false, textContent: "", style: {}, querySelector: () => ({ focus() {} }),
+        });
+        return elements.get(id);
+      },
+    },
+    FormData: class {
+      constructor(target) { this.values = target.values; }
+      [Symbol.iterator]() { return Object.entries(this.values)[Symbol.iterator](); }
+    },
+    Date,
+    Intl,
+    console,
+    setTimeout,
+    clearTimeout,
+  });
+  const source = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
+  const end = source.indexOf('byId("add-food-button").addEventListener');
+  assert.notEqual(end, -1);
+  vm.runInContext(source.slice(0, end), context);
+  return { context, elements, form, foodList, source };
+}
+
+test("editing a food recalculates macros from its per-100-unit values", () => {
+  const app = createApp();
+  const entry = {
+    id: "food-1", barcode: "123", unit: "ml", amount: 100,
+    calories: 80, protein: 10, carbs: 4, fat: 2,
+  };
+  const product = {
+    name: "Updated drink", brand: "Example", ingredients: "milk",
+    proteinQualityOverride: "complete", calories: 75, protein: 9, carbs: 3, fat: 1.5,
+  };
+  const updated = vm.runInContext("updateFoodEntry", app.context)(entry, product, 200);
+
+  assert.deepEqual(JSON.parse(JSON.stringify(updated)), {
+    id: "food-1", barcode: "123", unit: "ml", amount: 200,
+    name: "Updated drink", brand: "Example", ingredients: "milk",
+    proteinQualityOverride: "complete", calories: 150, protein: 18, carbs: 6, fat: 3,
+  });
+});
+
+test("edit form preloads portion nutrition and preserves milliliter units", () => {
+  const app = createApp();
+  const entry = {
+    id: "food-1", name: "Drink", brand: "Brand", ingredients: "milk",
+    proteinQualityOverride: "complete", unit: "ml", amount: 200,
+    calories: 160, protein: 20, carbs: 8, fat: 4,
+  };
+  vm.runInContext("openEditFoodForm", app.context)(entry);
+
+  assert.equal(app.form.elements.amount.value, 200);
+  assert.equal(app.form.elements.calories.value, "80.0");
+  assert.equal(app.form.elements.protein.value, "10.0");
+  assert.equal(app.elements.get("food-amount-label").textContent, "Amount (ml)");
+  assert.equal(app.elements.get("food-modal-title").textContent, "Edit food");
+});
+
+test("food-list edit click and form submit update the in-memory entry without removing it", () => {
+  const app = createApp();
+  const entry = {
+    id: "food-1", date: vm.runInContext("state.date", app.context), name: "Drink",
+    brand: "Brand", ingredients: "milk", proteinQualityOverride: "auto",
+    unit: "ml", amount: 200, calories: 160, protein: 20, carbs: 8, fat: 4,
+  };
+  app.context.entry = entry;
+  vm.runInContext("state.entries = [entry]; saveState = () => {}; render = () => {}; closeModal = () => {}; showToast = () => {}", app.context);
+
+  const clickStart = app.source.indexOf('byId("food-list").addEventListener("click"');
+  const clickEnd = app.source.indexOf("\n});", clickStart) + 4;
+  const submitStart = app.source.indexOf('byId("food-form").addEventListener("submit"');
+  const submitEnd = app.source.indexOf('byId("barcode-form").addEventListener', submitStart);
+  assert.ok(clickStart >= 0 && clickEnd > clickStart && submitStart >= 0 && submitEnd > submitStart);
+  vm.runInContext(`${app.source.slice(submitStart, submitEnd)}\n${app.source.slice(clickStart, clickEnd)}`, app.context);
+
+  const editButton = {
+    dataset: { entryId: "food-1" },
+    classList: { contains: (name) => name === "edit-food" },
+  };
+  app.foodList.handlers.click({ target: { closest: () => editButton } });
+  assert.equal(app.form.elements.name.value, "Drink");
+  assert.equal(app.form.elements.amount.value, 200);
+
+  app.form.values = {
+    name: "Updated drink", brand: "New brand", ingredients: "milk, collagen",
+    proteinQuality: "low", amount: "250", calories: "75", protein: "10", carbs: "4", fat: "2",
+  };
+  app.form.handlers.submit({ preventDefault() {}, currentTarget: app.form });
+
+  assert.equal(entry.name, "Updated drink");
+  assert.equal(entry.amount, 250);
+  assert.equal(entry.unit, "ml");
+  assert.equal(entry.calories, 187.5);
+  assert.equal(entry.protein, 25);
+  assert.equal(entry.proteinQualityOverride, "low");
+  assert.equal(vm.runInContext("state.entries.length", app.context), 1);
+});

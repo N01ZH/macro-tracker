@@ -4,14 +4,15 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f6f7f2">
-    <meta name="description" content="A simple daily food and macro tracker.">
-    <title>MacroMate — Daily nutrition</title>
+    <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
+    <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="styles.css">
     <script src="supabase-config.js" defer></script>
     <script src="username-utils.js" defer></script>
     <script src="supabase-client.js" defer></script>
     <script src="goal-targets.js" defer></script>
+    <script src="protein-quality.js" defer></script>
     <script src="food-data-central.js" defer></script>
     <script src="third_party/html5-qrcode.min.js" defer></script>
     <script src="app.js" defer></script>
@@ -19,9 +20,9 @@
   <body>
     <div class="app-shell">
       <header class="topbar">
-        <a class="brand" href="#" aria-label="MacroMate home">
-          <span class="brand-mark" aria-hidden="true">m</span>
-          <span>macro<span class="brand-light">mate</span></span>
+        <a class="brand" href="#" aria-label="MacroTracker home">
+          <span class="brand-mark" aria-hidden="true">M</span>
+          <span>Macro<span class="brand-light">Tracker</span></span>
         </a>
         <div class="topbar-right">
           <span class="today-label" id="today-label"></span>
@@ -41,6 +42,12 @@
           <div class="date-pill"><span class="date-dot"></span><span id="date-full"></span></div>
         </section>
 
+        <div class="main-tabs" role="tablist" aria-label="Main views">
+          <button class="main-tab active" id="main-tab-today" type="button" role="tab" aria-selected="true" aria-controls="today-panel" data-main-tab="today">Today</button>
+          <button class="main-tab" id="main-tab-analytics" type="button" role="tab" aria-selected="false" aria-controls="analytics-panel" data-main-tab="analytics">Analytics</button>
+        </div>
+
+        <div id="today-panel" class="main-panel" role="tabpanel" aria-labelledby="main-tab-today" data-main-panel="today">
         <section class="dashboard-grid" aria-label="Daily nutrition summary">
           <article class="card calorie-card">
             <div class="card-heading">
@@ -71,8 +78,9 @@
             <div class="macro-list">
               <div class="macro-row">
                 <div class="macro-label"><span class="macro-dot protein-dot"></span><span>Protein</span><strong><span id="protein-total">0</span><small>g</small></strong></div>
-                <div class="progress-track" role="progressbar" id="protein-progress" aria-label="Protein consumed" aria-valuemin="0" aria-valuemax="150" aria-valuenow="0"><span id="protein-bar"></span></div>
+                <div class="progress-track protein-progress" role="progressbar" id="protein-progress" aria-label="Protein consumed" aria-valuemin="0" aria-valuemax="150" aria-valuenow="0"><span id="protein-bar"></span><span id="protein-low-quality-bar"></span></div>
                 <div class="macro-foot"><span>0 g</span><span><b id="protein-goal">150</b> g goal</span></div>
+                <p class="protein-quality-note"><span class="quality-legend" aria-hidden="true"></span><span id="protein-quality-summary">Yellow estimates lower-quality protein</span></p>
               </div>
               <div class="macro-row">
                 <div class="macro-label"><span class="macro-dot carbs-dot"></span><span>Carbs</span><strong><span id="carbs-total">0</span><small>g</small></strong></div>
@@ -87,8 +95,45 @@
             </div>
           </article>
         </section>
+        </div>
 
-        <section class="log-section">
+        <section id="analytics-panel" class="analytics-panel" role="tabpanel" aria-labelledby="main-tab-analytics" data-main-panel="analytics" hidden>
+          <div class="analytics-heading">
+            <div>
+              <p class="eyebrow">YOUR PROGRESS</p>
+              <h2>Nutrition analytics</h2>
+              <p class="analytics-note" id="analytics-note">Week: last 7 days; Month: last 30 days; Lifetime: monthly averages. Compared with current goals using logged days only.</p>
+            </div>
+          </div>
+          <div class="analytics-controls">
+            <div class="range-tabs" role="tablist" aria-label="Analytics time range">
+              <button class="range-tab active" type="button" role="tab" aria-selected="true" data-analytics-range="week">Week</button>
+              <button class="range-tab" type="button" role="tab" aria-selected="false" data-analytics-range="month">Month</button>
+              <button class="range-tab" type="button" role="tab" aria-selected="false" data-analytics-range="lifetime">Lifetime</button>
+            </div>
+            <label class="metric-select-label" for="analytics-metric">Show
+              <select id="analytics-metric">
+                <option value="calories">Calories</option>
+                <option value="protein">Protein</option>
+                <option value="carbs">Carbohydrates</option>
+                <option value="fat">Fat</option>
+              </select>
+            </label>
+          </div>
+          <div class="analytics-summary" id="analytics-summary" aria-live="polite"></div>
+          <div class="card chart-card">
+            <div class="chart-heading">
+              <h3 id="analytics-chart-title">Daily calories</h3>
+              <span class="chart-goal-key"><span aria-hidden="true"></span>Daily goal</span>
+            </div>
+            <div class="chart-scroll">
+              <div class="analytics-chart" id="analytics-chart" role="img" aria-label="Nutrition progress chart"></div>
+            </div>
+          </div>
+          <div class="analytics-quality card" id="analytics-quality"></div>
+        </section>
+
+        <section class="log-section" role="tabpanel" aria-labelledby="main-tab-today" data-main-panel="today">
           <div class="section-heading">
             <div>
               <p class="eyebrow">YOUR FOOD</p>
@@ -114,8 +159,18 @@
         </div>
         <form id="food-form">
           <label>Food name<input name="name" required maxlength="100" placeholder="e.g. Greek yogurt"></label>
+          <label>Brand (optional)<input name="brand" maxlength="100" placeholder="e.g. Example Foods"></label>
+          <label>Ingredients (optional)<textarea name="ingredients" maxlength="2000" rows="2" placeholder="Paste the product ingredients to improve the protein estimate"></textarea></label>
+          <label>Protein quality estimate
+            <select name="proteinQuality">
+              <option value="auto">Estimate from product details</option>
+              <option value="complete">Complete/high-quality source</option>
+              <option value="low">Lower-quality or added amino acids</option>
+            </select>
+          </label>
+          <p class="form-note">Automatic estimates look for signals such as collagen, gelatin, or added free-form amino acids. Nutrition labels may not show enough detail, so you can adjust this.</p>
           <div class="form-grid">
-            <label>Amount (g)<input name="amount" type="number" min="1" max="5000" step="1" value="100" required></label>
+            <label><span id="food-amount-label">Amount (g)</span><input name="amount" type="number" min="1" max="5000" step="1" value="100" required></label>
             <label>Calories / 100 g<input name="calories" type="number" min="0" max="1000" step="0.1" placeholder="e.g. 120" required></label>
           </div>
           <div class="form-grid three">
@@ -125,7 +180,7 @@
           </div>
           <p class="form-note">Enter nutrition values per 100 g. We'll adjust them to your portion.</p>
           <p class="form-error" id="food-form-error" role="alert"></p>
-          <button class="button button-primary button-wide" type="submit">Add to today's log</button>
+          <button class="button button-primary button-wide" id="food-submit-button" type="submit">Add to today's log</button>
         </form>
       </section>
     </div>
@@ -175,10 +230,65 @@
             </div>
             <button class="button button-primary button-wide" type="submit">Save daily goals</button>
           </form>
+          <section class="goal-setup-section">
+            <div class="goal-setup-heading">
+              <h3>Personalize your goals</h3>
+              <p>Set up an estimate once. Your age is calculated from your birthdate; you can change your details later.</p>
+            </div>
+            <div class="goal-profile-summary" id="goal-profile-summary" hidden></div>
+            <button class="text-button goal-profile-change" id="goal-profile-change" type="button" hidden>Change profile details</button>
+            <button class="button button-secondary button-wide" id="goal-setup-open" type="button" hidden>Personalize your goals</button>
+            <form id="goal-setup-form">
+              <div class="form-grid">
+                <label>Date of birth<input name="birthDate" type="date" required></label>
+                <label>Sex used for estimate
+                  <select name="sex" required>
+                    <option value="unspecified">Use midpoint estimate</option>
+                    <option value="female">Female</option>
+                    <option value="male">Male</option>
+                  </select>
+                </label>
+              </div>
+              <div class="form-grid">
+                <label>Height (cm)<input name="heightCm" type="number" min="100" max="250" step="0.5" required></label>
+                <label>Weight (kg)<input name="weightKg" type="number" min="30" max="350" step="0.1" required></label>
+              </div>
+              <label>Everyday activity level
+                <select name="activityLevel" required>
+                  <option value="sedentary">Mostly sitting</option>
+                  <option value="light">Light activity</option>
+                  <option value="moderate">Moderately active</option>
+                  <option value="high">Very active</option>
+                </select>
+              </label>
+              <label>Training type
+                <select name="trainingType" required>
+                  <option value="general">No structured training</option>
+                  <option value="endurance">Endurance training</option>
+                  <option value="strength">Gym / weight lifting</option>
+                  <option value="sports">Sports / team training</option>
+                </select>
+              </label>
+              <label>Goal
+                <select name="weightGoal" required>
+                  <option value="maintain">Maintain weight</option>
+                  <option value="lose">Lose weight</option>
+                  <option value="gain">Gain weight</option>
+                </select>
+              </label>
+              <p class="form-note">General estimates only, not medical advice. For adults; if you're under 18, skip this and set goals manually. Training type changes the protein estimate.</p>
+              <p class="form-error" id="goal-setup-error" role="alert"></p>
+              <div class="account-actions">
+                <button class="button button-primary" type="submit">Calculate my goals</button>
+                <button class="button button-secondary" id="skip-goal-setup" type="button">Skip for now</button>
+                <button class="button button-secondary" id="cancel-goal-profile-edit" type="button" hidden>Cancel</button>
+              </div>
+            </form>
+          </section>
         </div>
         <div class="settings-panel" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" data-settings-panel="appearance" hidden>
           <div class="setting-row">
-            <div><strong>Dark mode</strong><span>Use a darker color theme across MacroMate.</span></div>
+            <div><strong>Dark mode</strong><span>Use a darker color theme across MacroTracker.</span></div>
             <label class="switch" for="theme-toggle">
               <input id="theme-toggle" type="checkbox" role="switch" aria-label="Enable dark mode">
               <span class="switch-track" aria-hidden="true"></span>
@@ -186,7 +296,7 @@
           </div>
         </div>
         <div class="settings-panel" id="settings-panel-account" role="tabpanel" aria-labelledby="settings-tab-account" data-settings-panel="account" hidden>
-          <p class="form-note account-note">Create an account to sync your food log and goals across devices. You can keep using MacroMate without signing in.</p>
+          <p class="form-note account-note">Create an account to sync your food log and goals across devices. You can keep using MacroTracker without signing in.</p>
           <p class="form-error account-message" id="account-message" role="status" aria-live="polite"></p>
           <div id="account-signed-out">
             <div id="account-login-panel">
@@ -233,49 +343,6 @@
             </div>
             <button class="button button-secondary button-wide" id="retry-sync-button" type="button">Retry sync</button>
             <button class="button button-secondary button-wide" id="signout-button" type="button">Sign out</button>
-            <section class="goal-setup-section">
-              <div class="goal-setup-heading">
-                <h3>Personalize your daily goals</h3>
-                <p>Use a few details to estimate daily calorie and macro targets. You can review or change them any time.</p>
-              </div>
-              <form id="goal-setup-form">
-                <div class="form-grid">
-                  <label>Age<input name="age" type="number" min="1" max="100" required></label>
-                  <label>Sex used for estimate
-                    <select name="sex" required>
-                      <option value="female">Female</option>
-                      <option value="male">Male</option>
-                      <option value="unspecified">Use midpoint estimate</option>
-                    </select>
-                  </label>
-                </div>
-                <div class="form-grid">
-                  <label>Height (cm)<input name="heightCm" type="number" min="100" max="250" step="0.5" required></label>
-                  <label>Weight (kg)<input name="weightKg" type="number" min="30" max="350" step="0.1" required></label>
-                </div>
-                <label>Activity level
-                  <select name="activityLevel" required>
-                    <option value="sedentary">Mostly sitting</option>
-                    <option value="light">Light activity</option>
-                    <option value="moderate">Moderately active</option>
-                    <option value="high">Very active</option>
-                  </select>
-                </label>
-                <label>Goal
-                  <select name="weightGoal" required>
-                    <option value="maintain">Maintain weight</option>
-                    <option value="lose">Lose weight</option>
-                    <option value="gain">Gain weight</option>
-                  </select>
-                </label>
-                <p class="form-note">These are general estimates, not medical advice. For adults only; if you're under 18, skip this and set goals manually.</p>
-                <p class="form-error" id="goal-setup-error" role="alert"></p>
-                <div class="account-actions">
-                  <button class="button button-primary" type="submit">Calculate my goals</button>
-                  <button class="button button-secondary" id="skip-goal-setup" type="button">Skip for now</button>
-                </div>
-              </form>
-            </section>
           </div>
         </div>
       </section>
