@@ -191,7 +191,7 @@
           <div id="account-signed-out">
             <div id="account-login-panel">
               <form id="account-auth-form">
-                <label>Username<input name="username" type="text" autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9._-]{3,24}" required></label>
+                <label>Username<input name="username" type="text" autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9._\-]{3,24}" required></label>
                 <label>Password<input name="password" type="password" minlength="8" autocomplete="current-password" required></label>
                 <button class="button button-primary button-wide" type="submit">Sign in</button>
               </form>
@@ -202,7 +202,7 @@
             </div>
             <div id="account-signup-panel" hidden>
               <form id="account-signup-form">
-                <label>Username<input name="username" type="text" autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9._-]{3,24}" required></label>
+                <label>Username<input name="username" type="text" autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9._\-]{3,24}" required></label>
                 <label>Email for verification and recovery<input name="email" type="email" autocomplete="email" required></label>
                 <label>Password<input name="password" type="password" minlength="8" autocomplete="new-password" required></label>
                 <p class="form-note">Usernames are 3–24 characters: letters, numbers, periods, underscores, or hyphens.</p>

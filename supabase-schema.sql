@@ -9,6 +9,7 @@ create table if not exists public.macromate_data (
 
 alter table public.macromate_data add column if not exists revision uuid not null default gen_random_uuid();
 alter table public.macromate_data enable row level security;
+grant select, insert, update on public.macromate_data to authenticated;
 
 drop policy if exists "Users can read their own MacroMate data" on public.macromate_data;
 create policy "Users can read their own MacroMate data"
