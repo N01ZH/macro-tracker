@@ -83,6 +83,36 @@ test("Open Food Facts rejects incomplete macros but accepts zero values", () => 
   assert.equal(vm.runInContext('productFromOpenFoodFacts({ product }, "123")', app.context), null);
 });
 
+test("drink package volume defaults to a whole bottle and scales its macros", () => {
+  const app = createApp();
+  app.context.product = {
+    product_name: "Protein drink", quantity: "33 cl", nutrition_data_per: "100ml",
+    nutriments: { "energy-kcal_100g": 24, proteins_100g: 5.8, carbohydrates_100g: 0, fat_100g: 0 },
+  };
+  const product = vm.runInContext('productFromOpenFoodFacts({ product }, "7350160440035")', app.context);
+  assert.equal(product.defaultAmount, 330);
+  assert.equal(product.unit, "ml");
+  assert.equal(product.protein * product.defaultAmount / 100, 19.14);
+});
+
+test("drink size uses valid volume metadata without mistaking a multipack for one bottle", () => {
+  const app = createApp();
+  assert.equal(vm.runInContext('drinkVolumeMl({ product_quantity: 0.33, product_quantity_unit: "l" })', app.context), 330);
+  assert.equal(vm.runInContext('drinkVolumeMl({ quantity: "6 x 330 ml", product_quantity: 1980, product_quantity_unit: "ml", serving_size: "330 ml" })', app.context), 330);
+  assert.equal(vm.runInContext('drinkVolumeMl({ quantity: "6 x 330 ml", product_quantity: 1980, product_quantity_unit: "ml" })', app.context), null);
+  assert.equal(vm.runInContext('drinkVolumeMl({ quantity: "750 g" })', app.context), null);
+});
+
+test("the specified 33 cl drink retains its bottle size when package data is missing", () => {
+  const app = createApp();
+  app.context.product = {
+    product_name: "Protein drink",
+    nutriments: { "energy-kcal_100g": 24, proteins_100g: 5.8, carbohydrates_100g: 0, fat_100g: 0 },
+  };
+  assert.equal(vm.runInContext('productFromOpenFoodFacts({ product }, "7350160440035").defaultAmount', app.context), 330);
+  assert.equal(vm.runInContext('productFromOpenFoodFacts({ product }, "7350160440036").defaultAmount', app.context), null);
+});
+
 test("barcode lookup tries the expanded code and falls back to the second provider", async () => {
   const app = createApp();
   vm.runInContext(`

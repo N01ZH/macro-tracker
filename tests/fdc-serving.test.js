@@ -66,6 +66,16 @@ test("uses label nutrients and normalizes a milliliter serving to per-100-millil
   assert.ok(Math.abs(product.carbs - 10.6) < 1e-10);
   assert.equal(product.fat, 0);
   assert.equal(product.unit, "ml");
+  assert.equal(product.defaultAmount, 250);
+  assert.equal(product.volumeMl, 250);
+});
+
+test("does not default to implausible USDA serving volumes", () => {
+  const product = productFromFoodDataCentral({
+    description: "Test drink", servingSize: 6000, servingSizeUnit: "ml",
+    labelNutrients: { calories: { value: 120 }, protein: { value: 12 }, carbohydrates: { value: 0 }, fat: { value: 0 } },
+  }, "5901234123457");
+  assert.equal(product.defaultAmount, null);
 });
 
 test("rejects incomplete milliliter nutrition rather than assuming missing macros are zero", () => {

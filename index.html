@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f6f7f2">
+    <meta name="theme-color" content="#111110">
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
@@ -113,6 +113,7 @@
             </div>
             <label class="metric-select-label" for="analytics-metric">Show
               <select id="analytics-metric">
+                <option value="all">All nutrients</option>
                 <option value="calories">Calories</option>
                 <option value="protein">Protein</option>
                 <option value="carbs">Carbohydrates</option>
@@ -120,16 +121,17 @@
               </select>
             </label>
           </div>
-          <div class="analytics-summary" id="analytics-summary" aria-live="polite"></div>
           <div class="card chart-card">
             <div class="chart-heading">
-              <h3 id="analytics-chart-title">Daily calories</h3>
+              <h3 id="analytics-chart-title">Daily nutrition</h3>
               <span class="chart-goal-key"><span aria-hidden="true"></span>Daily goal</span>
             </div>
+            <div class="chart-legend" aria-label="Chart colors"><span class="legend-calories">Calories</span><span class="legend-protein">Protein</span><span class="legend-carbs">Carbs</span><span class="legend-fat">Fat</span></div>
             <div class="chart-scroll">
               <div class="analytics-chart" id="analytics-chart" role="img" aria-label="Nutrition progress chart"></div>
             </div>
           </div>
+          <div class="analytics-summary" id="analytics-summary" aria-live="polite"></div>
           <div class="analytics-quality card" id="analytics-quality"></div>
         </section>
 
@@ -288,9 +290,9 @@
         </div>
         <div class="settings-panel" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" data-settings-panel="appearance" hidden>
           <div class="setting-row">
-            <div><strong>Dark mode</strong><span>Use a darker color theme across MacroTracker.</span></div>
+            <div><strong>Extra dark mode</strong><span>Use deeper black backgrounds across MacroTracker.</span></div>
             <label class="switch" for="theme-toggle">
-              <input id="theme-toggle" type="checkbox" role="switch" aria-label="Enable dark mode">
+              <input id="theme-toggle" type="checkbox" role="switch" aria-label="Enable extra dark mode">
               <span class="switch-track" aria-hidden="true"></span>
             </label>
           </div>

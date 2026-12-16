@@ -82,6 +82,8 @@
       ingredients: food.ingredients || food.ingredientsText || "",
       barcode: food.gtinUpc || barcode,
       unit: basis?.unit || "g",
+      defaultAmount: basis?.unit === "ml" && basis.amount >= 1 && basis.amount <= 5000 ? basis.amount : null,
+      volumeMl: basis?.unit === "ml" && basis.amount >= 1 && basis.amount <= 5000 ? basis.amount : null,
       calories: perHundred("calories"),
       protein: perHundred("protein"),
       carbs: perHundred("carbs"),

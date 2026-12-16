@@ -90,3 +90,32 @@ test("analytics labels intake percentages above and below the goal", () => {
     assert.match(app.elements.get("analytics-summary").innerHTML, new RegExp(expected.replaceAll("+", "\\+")));
   }
 });
+
+test("combined chart shows four nutrients and starts on account creation day", () => {
+  const app = createAnalyticsApp();
+  const today = new Date();
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1, 12);
+  const dayBefore = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 2, 12);
+  app.context.createdAt = yesterday.toISOString();
+  app.context.beforeKey = localDateKey(dayBefore);
+  app.context.todayKey = localDateKey(today);
+  vm.runInContext(`
+    currentUser = { id: "new-user", created_at: createdAt };
+    localPastEntries = [{ id: "imported", date: beforeKey, calories: 100, protein: 2, carbs: 3, fat: 4 }];
+    state.entries = [{ id: "today", date: todayKey, calories: 100, protein: 2, carbs: 3, fat: 4 }];
+    renderAnalytics();`, app.context);
+  const chart = app.elements.get("analytics-chart").innerHTML;
+  assert.equal((chart.match(/class="chart-column"/g) || []).length, 2);
+  for (const metric of ["calories", "protein", "carbs", "fat"]) assert.match(chart, new RegExp(`chart-bar-${metric}`));
+  assert.equal(app.elements.get("analytics-chart-title").textContent, "Daily nutrition");
+  assert.match(app.elements.get("analytics-summary").innerHTML, /Days with food logged<\/span><strong>1/);
+});
+
+test("an account with no logs still shows its start day", () => {
+  const app = createAnalyticsApp();
+  app.context.createdAt = new Date().toISOString();
+  vm.runInContext('currentUser = { id: "new-user", created_at: createdAt }; renderAnalytics();', app.context);
+  const chart = app.elements.get("analytics-chart").innerHTML;
+  assert.equal((chart.match(/class="chart-column"/g) || []).length, 1);
+  assert.match(chart, /no log/);
+});

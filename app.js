@@ -6,6 +6,7 @@ const ACCOUNT_STORAGE_PREFIX = "macromate.v1.account.";
 const THEME_STORAGE_KEY = "macromate.theme";
 const DEFAULT_GOALS = { calories: 2000, protein: 150, carbs: 220, fat: 65 };
 const MACROS = ["protein", "carbs", "fat"];
+const KNOWN_DRINK_VOLUMES_ML = { "7350160440035": 330 };
 const PROFILE_PROTEIN_FACTORS = { general: 1.2, endurance: 1.4, strength: 1.6, sports: 1.6 };
 const ANALYTICS_METRICS = {
   calories: { label: "Calories", unit: "kcal" },
@@ -36,7 +37,7 @@ let toastTimer = null;
 let editingEntryId = null;
 let editingGoalProfile = false;
 let analyticsRange = "week";
-let analyticsMetric = "calories";
+let analyticsMetric = "all";
 
 const byId = (id) => document.getElementById(id);
 const modals = ["food-modal", "scanner-modal", "settings-modal"].map(byId);
@@ -301,7 +302,7 @@ function setTheme(isDark) {
   const theme = isDark ? "dark" : "light";
   document.documentElement.dataset.theme = theme;
   localStorage.setItem(THEME_STORAGE_KEY, theme);
-  document.querySelector('meta[name="theme-color"]').content = isDark ? "#151c19" : "#f6f7f2";
+  document.querySelector('meta[name="theme-color"]').content = isDark ? "#080808" : "#111110";
   const toggle = byId("theme-toggle");
   if (toggle) toggle.checked = isDark;
 }
@@ -454,15 +455,19 @@ function renderAnalytics() {
   const entries = allFoodEntries();
   const today = dateFromKey(state.date) || new Date();
   const todayKey = keyFromDate(today);
-  const validDates = entries.map((entry) => dateFromKey(entry.date)).filter(Boolean);
+  const validDates = entries.map((entry) => dateFromKey(entry.date)).filter((date) => date && date <= today);
   const earliest = validDates.length
     ? new Date(Math.min(...validDates.map((date) => date.getTime())))
     : today;
-  const firstDay = new Date(earliest.getFullYear(), earliest.getMonth(), earliest.getDate());
+  const createdAt = currentUser?.created_at ? new Date(currentUser.created_at) : null;
+  const accountStart = createdAt && !Number.isNaN(createdAt.getTime()) && createdAt <= new Date()
+    ? createdAt : earliest;
+  const firstDay = new Date(accountStart.getFullYear(), accountStart.getMonth(), accountStart.getDate());
   const daysBack = analyticsRange === "week" ? 6 : 29;
+  const rollingStart = new Date(today.getFullYear(), today.getMonth(), today.getDate() - daysBack);
   const start = analyticsRange === "lifetime"
     ? firstDay
-    : new Date(today.getFullYear(), today.getMonth(), today.getDate() - daysBack);
+    : new Date(Math.max(firstDay.getTime(), rollingStart.getTime()));
   const endKey = todayKey;
   const totalsByDate = new Map();
   for (const entry of entries) {
@@ -474,17 +479,14 @@ function renderAnalytics() {
   }
 
   const loggedDays = [...totalsByDate.entries()].sort(([a], [b]) => a.localeCompare(b));
-  const goal = Number(state.goals[analyticsMetric]) || DEFAULT_GOALS[analyticsMetric];
-  const metric = ANALYTICS_METRICS[analyticsMetric] || ANALYTICS_METRICS.calories;
-  const average = loggedDays.length
-    ? loggedDays.reduce((sum, [, totals]) => sum + totals[analyticsMetric], 0) / loggedDays.length
-    : 0;
-  const delta = loggedDays.length ? Math.round((average / goal - 1) * 100) : null;
-  const deltaLabel = delta === null ? "No logs yet" : delta === 0 ? "At goal" : `${delta > 0 ? "+" : ""}${delta}% ${delta > 0 ? "over" : "under"} goal`;
-  byId("analytics-summary").innerHTML = `
-    <article class="analytics-stat"><span>Average per logged day</span><strong>${loggedDays.length ? `${fmt(average)} ${metric.unit}` : "—"}</strong></article>
-    <article class="analytics-stat"><span>Average vs goal</span><strong>${deltaLabel}</strong></article>
-    <article class="analytics-stat"><span>Days with food logged</span><strong>${loggedDays.length}</strong></article>`;
+  const metrics = analyticsMetric === "all" ? Object.keys(ANALYTICS_METRICS) : [analyticsMetric];
+  const goals = Object.fromEntries(metrics.map((key) => [key, Number(state.goals[key]) || DEFAULT_GOALS[key]]));
+  byId("analytics-summary").innerHTML = metrics.map((key) => {
+    const average = loggedDays.length ? loggedDays.reduce((sum, [, totals]) => sum + totals[key], 0) / loggedDays.length : 0;
+    const delta = loggedDays.length ? Math.round((average / goals[key] - 1) * 100) : null;
+    const deltaLabel = delta === null ? "No logs yet" : delta === 0 ? "At goal" : `${delta > 0 ? "+" : ""}${delta}% ${delta > 0 ? "over" : "under"} goal`;
+    return `<article class="analytics-stat"><span>${ANALYTICS_METRICS[key].label} average per logged day</span><strong>${loggedDays.length ? `${fmt(average)} ${ANALYTICS_METRICS[key].unit}` : "—"}</strong><span>${deltaLabel}</span></article>`;
+  }).join("") + `<article class="analytics-stat"><span>Days with food logged</span><strong>${loggedDays.length}</strong></article>`;
 
   let chartRecords;
   let chartTitle;
@@ -493,57 +495,63 @@ function renderAnalytics() {
     const firstMonth = new Date(start.getFullYear(), start.getMonth(), 1);
     for (let month = new Date(firstMonth); month <= today; month.setMonth(month.getMonth() + 1)) {
       const monthKey = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
-      recordsByMonth.set(monthKey, { total: 0, days: 0 });
+      recordsByMonth.set(monthKey, { totals: Object.fromEntries(metrics.map((key) => [key, 0])), days: 0 });
     }
     for (const [date, totals] of loggedDays) {
       const key = date.slice(0, 7);
       const record = recordsByMonth.get(key);
       if (record) {
-        record.total += totals[analyticsMetric];
+        for (const key of metrics) record.totals[key] += totals[key];
         record.days += 1;
       }
     }
     chartRecords = [...recordsByMonth].map(([key, record]) => ({
       label: dateLabel(new Date(`${key}-01T12:00:00`), { month: "short", year: "2-digit" }),
-      percent: record.days ? (record.total / record.days / goal) * 100 : null,
+      percents: record.days ? Object.fromEntries(metrics.map((metric) => [metric, record.totals[metric] / record.days / goals[metric] * 100])) : null,
       detail: record.days ? `${record.days} logged day${record.days === 1 ? "" : "s"}` : "No food logged",
     }));
-    chartTitle = `Monthly average ${metric.label.toLowerCase()}`;
+    chartTitle = `Monthly average ${analyticsMetric === "all" ? "nutrition" : ANALYTICS_METRICS[analyticsMetric].label.toLowerCase()}`;
   } else {
-    const count = analyticsRange === "week" ? 7 : 30;
     chartRecords = [];
-    for (let offset = count - 1; offset >= 0; offset -= 1) {
-      const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - offset);
+    for (let date = new Date(start); date <= today; date.setDate(date.getDate() + 1)) {
       const key = keyFromDate(date);
       const totals = totalsByDate.get(key);
       chartRecords.push({
         label: analyticsRange === "week"
           ? dateLabel(date, { weekday: "short" })
           : dateLabel(date, { day: "numeric" }),
-        percent: totals ? (totals[analyticsMetric] / goal) * 100 : null,
+        percents: totals ? Object.fromEntries(metrics.map((metric) => [metric, totals[metric] / goals[metric] * 100])) : null,
         detail: dateLabel(date, { month: "short", day: "numeric" }),
       });
     }
-    chartTitle = `Daily ${metric.label.toLowerCase()}`;
+    chartTitle = `Daily ${analyticsMetric === "all" ? "nutrition" : ANALYTICS_METRICS[analyticsMetric].label.toLowerCase()}`;
   }
 
   byId("analytics-chart-title").textContent = chartTitle;
   const chart = byId("analytics-chart");
-  if (!loggedDays.length) {
-    chart.innerHTML = `<p class="chart-empty">Log food to see your progress here.</p>`;
-  } else {
-    const maximum = Math.max(120, Math.ceil(Math.max(...chartRecords.map((record) => record.percent || 0)) / 20) * 20);
+  {
+    const maximum = Math.max(120, Math.ceil(Math.max(0, ...chartRecords.flatMap((record) => Object.values(record.percents || {}))) / 20) * 20);
     const goalPosition = Math.min(100, (100 / maximum) * 100);
     chart.innerHTML = chartRecords.map((record) => {
-      const percent = record.percent === null ? null : Math.round(record.percent);
-      const height = percent === null ? 0 : Math.min(100, (percent / maximum) * 100);
-      return `<div class="chart-column" title="${record.detail}: ${percent === null ? "no log" : `${percent}% of goal`}">
-        <span class="chart-value">${percent === null ? "—" : `${percent}%`}</span>
-        <div class="chart-plot"><span class="chart-goal-line" style="bottom:${goalPosition}%"></span><span class="chart-bar${percent !== null && percent > 100 ? " over-goal" : ""}" style="height:${height}%"></span></div>
+      const detail = record.percents ? metrics.map((key) => `${ANALYTICS_METRICS[key].label}: ${Math.round(record.percents[key])}%`).join(", ") : "no log";
+      const bars = metrics.map((key) => {
+        const percent = record.percents?.[key];
+        const height = percent === undefined ? 0 : Math.min(100, percent / maximum * 100);
+        return `<span class="chart-bar chart-bar-${key}" style="height:${height}%" title="${ANALYTICS_METRICS[key].label}: ${percent === undefined ? "no log" : `${Math.round(percent)}% of goal`}"></span>`;
+      }).join("");
+      return `<div class="chart-column" title="${record.detail}: ${detail}">
+        <span class="chart-value">${record.percents ? (metrics.length === 1 ? `${Math.round(record.percents[metrics[0]])}%` : "") : "—"}</span>
+        <div class="chart-plot"><span class="chart-goal-line" style="bottom:${goalPosition}%"></span><span class="chart-bars">${bars}</span></div>
         <span class="chart-label">${record.label}</span>
       </div>`;
     }).join("");
-    chart.setAttribute("aria-label", `${chartTitle}, percentages of current daily goal`);
+    const accessibleRecords = chartRecords.map((record) => {
+      const description = record.percents
+        ? metrics.map((key) => `${ANALYTICS_METRICS[key].label} ${Math.round(record.percents[key])}%`).join(", ")
+        : "no log";
+      return `${record.label}: ${description}`;
+    }).join("; ");
+    chart.setAttribute("aria-label", `${chartTitle}, percentages of current daily goal. ${accessibleRecords}`);
   }
 
   const periodEntries = entries.filter((entry) => {
@@ -732,6 +740,21 @@ function resetFormError(id) {
   byId(id).textContent = "";
 }
 
+function drinkVolumeMl(product) {
+  const parseVolume = (text) => {
+    const match = String(text || "").trim().match(/^(\d+(?:[.,]\d+)?)\s*(ml|cl|l)\.?$/i);
+    if (!match) return null;
+    const amount = Number(match[1].replace(",", "."));
+    const multiplier = { ml: 1, cl: 10, l: 1000 }[match[2].toLowerCase()];
+    const volume = amount * multiplier;
+    return Number.isFinite(volume) && volume >= 1 && volume <= 5000 ? volume : null;
+  };
+  const isMultipack = /\d\s*[x×]\s*\d/i.test(String(product.quantity || ""));
+  return parseVolume(product.quantity)
+    ?? (isMultipack ? null : parseVolume(`${product.product_quantity || ""} ${product.product_quantity_unit || ""}`))
+    ?? parseVolume(product.serving_size);
+}
+
 function productFromOpenFoodFacts(data, barcode) {
   const product = data.product || {};
   const nutrients = product.nutriments || {};
@@ -747,12 +770,15 @@ function productFromOpenFoodFacts(data, barcode) {
   const fat = numberOrNull(nutrients.fat_100g);
   const productName = product.product_name || product.product_name_en || product.abbreviated_product_name;
   if (!productName || [calories, protein, carbs, fat].some((value) => value === null)) return null;
+  const volumeMl = drinkVolumeMl(product) ?? KNOWN_DRINK_VOLUMES_ML[barcode] ?? null;
   return {
     name: productName,
     brand: product.brands ? product.brands.split(",")[0].trim() : "",
     ingredients: product.ingredients_text || product.ingredients_text_en || "",
     barcode,
     unit: String(product.nutrition_data_per || "").replace(/\s/g, "").toLowerCase() === "100ml" ? "ml" : "g",
+    defaultAmount: volumeMl,
+    volumeMl,
     calories,
     protein,
     carbs,
@@ -763,7 +789,7 @@ function productFromOpenFoodFacts(data, barcode) {
 }
 
 async function lookupOpenFoodFacts(barcode) {
-  const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=product_name,product_name_en,abbreviated_product_name,brands,ingredients_text,ingredients_text_en,nutriments,nutrition_data_per,image_front_small_url,image_url`);
+  const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=code,product_name,product_name_en,abbreviated_product_name,brands,ingredients_text,ingredients_text_en,nutriments,nutrition_data_per,quantity,product_quantity,product_quantity_unit,serving_size,image_front_small_url,image_url`);
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Open Food Facts returned ${response.status}.`);
   const data = await response.json();
@@ -819,20 +845,20 @@ function renderLookupProduct(product) {
   result.append(title);
   const facts = document.createElement("div");
   facts.className = "lookup-macros";
-  for (const [label, value, unit] of [
-    ["Calories", product.calories, "kcal"], ["Protein", product.protein, "g"],
-    ["Carbs", product.carbs, "g"], ["Fat", product.fat, "g"],
+  const amounts = [];
+  for (const [label, key, unit] of [
+    ["Calories", "calories", "kcal"], ["Protein", "protein", "g"],
+    ["Carbs", "carbs", "g"], ["Fat", "fat", "g"],
   ]) {
     const fact = document.createElement("div");
     const amount = document.createElement("strong");
-    amount.textContent = `${fmt(value)} ${unit}`;
+    amounts.push({ amount, key, unit });
     fact.append(amount, document.createTextNode(label));
     facts.append(fact);
   }
   result.append(facts);
   const basis = document.createElement("p");
   basis.className = "form-note lookup-basis";
-  basis.textContent = `Nutrition per 100 ${product.unit || "g"}.`;
   result.append(basis);
   const actions = document.createElement("div");
   actions.className = "lookup-actions";
@@ -840,9 +866,21 @@ function renderLookupProduct(product) {
   amountInput.type = "number";
   amountInput.min = "1";
   amountInput.max = "5000";
-  amountInput.step = "1";
-  amountInput.value = "100";
+  amountInput.step = "any";
+  amountInput.value = String(product.defaultAmount || 100);
   amountInput.setAttribute("aria-label", `Amount in ${product.unit || "g"}`);
+  const updateAmounts = () => {
+    const amount = Number(amountInput.value);
+    const valid = Number.isFinite(amount) && amount >= 1 && amount <= 5000;
+    for (const item of amounts) item.amount.textContent = valid ? `${(product[item.key] * amount / 100).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${item.unit}` : "—";
+    const estimate = product.volumeMl
+      ? ` Package: ${fmt(product.volumeMl)} ml (approximately ${fmt(product.volumeMl)} g, assuming 1 g/ml).`
+      : "";
+    basis.textContent = valid ? `Nutrition for ${fmt(amount)} ${product.unit || "g"}.${estimate}` : `Enter an amount between 1 and 5000 ${product.unit || "g"}.${estimate}`;
+    amountInput.setCustomValidity("");
+  };
+  amountInput.addEventListener("input", updateAmounts);
+  updateAmounts();
   const addButton = document.createElement("button");
   addButton.className = "button button-primary";
   addButton.type = "button";

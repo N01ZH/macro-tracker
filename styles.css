@@ -176,6 +176,7 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 .camera-frame #camera-reader__scan_region { width: 100%; height: 100%; min-height: 0 !important; overflow: hidden; }
 .camera-frame #camera-reader__scan_region video { display: block; width: 100% !important; height: 100% !important; border: 0 !important; object-fit: fill; }
 .camera-placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 9px; color: #829087; font-size: 11px; }
+.camera-placeholder[hidden] { display: none; }
 .camera-symbol { color: #678a72; font-size: 28px; }
 .camera-start { min-height: 38px; }
 .divider { display: flex; align-items: center; gap: 10px; margin: 18px 0 13px; color: #a0a8a2; font-size: 9px; font-weight: 700; letter-spacing: 1px; }
@@ -202,7 +203,7 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 .range-tab.active { background: white; color: var(--green-dark); box-shadow: 0 1px 3px #1d2c2812; }
 .metric-select-label { display: flex; align-items: center; gap: 9px; color: #768178; font-size: 11px; font-weight: 600; }
 .metric-select-label select { min-width: 130px; height: 38px; padding: 0 10px; border: 1px solid #e3e8e1; border-radius: 7px; background: white; color: var(--ink); font-size: 11px; }
-.analytics-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
+.analytics-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 14px; }
 .analytics-stat { display: grid; gap: 7px; padding: 15px 17px; border: 1px solid var(--line); border-radius: 11px; background: var(--paper); }
 .analytics-stat span { color: #87928a; font-size: 10px; }
 .analytics-stat strong { color: var(--ink); font-size: 17px; }
@@ -211,14 +212,20 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 .chart-heading h3 { margin: 0; font-size: 13px; }
 .chart-goal-key { display: flex; align-items: center; gap: 6px; color: #8b968e; font-size: 9px; }
 .chart-goal-key span { width: 15px; border-top: 1px dashed #d69a4d; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 12px; margin: -6px 0 12px; color: #87928a; font-size: 10px; }
+.chart-legend span::before { display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 2px; background: var(--chart-color); content: ""; }
+.legend-calories, .chart-bar-calories { --chart-color: #ff8a28; }
+.legend-protein, .chart-bar-protein { --chart-color: #ffd05a; }
+.legend-carbs, .chart-bar-carbs { --chart-color: #eee3cb; }
+.legend-fat, .chart-bar-fat { --chart-color: #a7a5a0; }
 .chart-scroll { overflow-x: auto; }
 .analytics-chart { display: flex; align-items: flex-end; gap: 8px; min-height: 206px; min-width: max-content; padding: 0 0 4px; }
 .chart-column { display: grid; grid-template-rows: 18px 150px 20px; justify-items: center; gap: 4px; width: 42px; }
 .chart-value { color: #69766d; font-size: 9px; white-space: nowrap; }
 .chart-plot { position: relative; align-self: stretch; width: 100%; border-bottom: 1px solid #e9ece7; background: linear-gradient(#f9faf8, #fff); }
 .chart-goal-line { position: absolute; right: 0; left: 0; border-top: 1px dashed #d69a4d; }
-.chart-bar { position: absolute; right: 7px; bottom: 0; left: 7px; min-height: 2px; border-radius: 5px 5px 0 0; background: var(--green); }
-.chart-bar.over-goal { background: #dcaa50; }
+.chart-bars { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; gap: 1px; }
+.chart-bar { width: 8px; max-width: 24px; flex: 1; border-radius: 3px 3px 0 0; background: var(--chart-color); }
 .chart-label { color: #929b94; font-size: 9px; white-space: nowrap; }
 .chart-empty { align-self: center; width: 100%; margin: 0; color: #929b94; text-align: center; font-size: 12px; }
 .analytics-quality { display: flex; justify-content: space-between; gap: 12px; margin-top: 13px; padding: 15px 17px; color: #69766d; font-size: 11px; }
@@ -308,7 +315,6 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 :root[data-theme="dark"] .range-tab.active { background: #34443a; color: #a5e0bf; }
 :root[data-theme="dark"] .analytics-stat { border-color: #35443b; background: #202a24; }
 :root[data-theme="dark"] .chart-plot { border-color: #35413a; background: linear-gradient(#202a24, #202a24); }
-:root[data-theme="dark"] .chart-bar.over-goal { background: #d3a950; }
 :root[data-theme="dark"] .analytics-quality { border-color: #35443b; background: #202a24; }
 :root[data-theme="dark"] .goal-profile-summary,
 :root[data-theme="dark"] .analytics-note,
@@ -317,6 +323,91 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 :root[data-theme="dark"] .chart-label,
 :root[data-theme="dark"] .chart-value { color: #9ba9a0; }
 :root[data-theme="dark"] .edit-food:hover { background: #2b3930; }
+
+:root, :root[data-theme="light"] {
+  color-scheme: dark;
+  --ink: #f5f2eb;
+  --muted: #b6b0a7;
+  --green: #ff9a35;
+  --green-dark: #ffc15b;
+  --green-pale: #332617;
+  --line: #39352f;
+  --paper: #1d1c1a;
+  --canvas: #111110;
+  --protein: #f28a2e;
+  --carbs: #e7d4a0;
+  --fat: #b7afa2;
+}
+:root[data-theme="dark"] {
+  --ink: #f5f2eb;
+  --muted: #b6b0a7;
+  --green: #ff9a35;
+  --green-dark: #ffc15b;
+  --green-pale: #332617;
+  --line: #302d29;
+  --paper: #151413;
+  --canvas: #080808;
+  --protein: #f28a2e;
+  --carbs: #e7d4a0;
+  --fat: #b7afa2;
+}
+:root[data-theme] .topbar,
+:root[data-theme] footer,
+:root[data-theme] .main-tabs,
+:root[data-theme] .food-entry,
+:root[data-theme] .goal-setup-section { border-color: var(--line); }
+:root[data-theme] .brand-light,
+:root[data-theme] .today-label,
+:root[data-theme] .welcome-copy,
+:root[data-theme] .eyebrow,
+:root[data-theme] .macro-label,
+:root[data-theme] form label,
+:root[data-theme] .chart-legend { color: #bcb4a8; }
+:root[data-theme] .card,
+:root[data-theme] .modal,
+:root[data-theme] .analytics-stat,
+:root[data-theme] .analytics-quality { border-color: var(--line); background: var(--paper); color: var(--ink); }
+:root[data-theme] .date-pill,
+:root[data-theme] .button-secondary,
+:root[data-theme] .settings-button,
+:root[data-theme] .settings-tabs,
+:root[data-theme] .range-tabs,
+:root[data-theme] .empty-icon,
+:root[data-theme] .lookup-result,
+:root[data-theme] .signed-in-card { border-color: #464039; background: #292621; color: #f0e9df; }
+:root[data-theme] .settings-tab.active,
+:root[data-theme] .range-tab.active { background: #49341c; color: #ffd18a; }
+:root[data-theme] .main-tab.active,
+:root[data-theme] .text-button,
+:root[data-theme] .camera-symbol,
+:root[data-theme] .edit-food { color: #ffc15b; }
+:root[data-theme] .button-primary,
+:root[data-theme] .brand-mark { background: #ff9a35; color: #17120b; }
+:root[data-theme] .button-primary:hover { background: #ffb05d; }
+:root[data-theme] .button-secondary:hover,
+:root[data-theme] .close-button:hover,
+:root[data-theme] .edit-food:hover { background: #3a3023; }
+:root[data-theme] .settings-panel select,
+:root[data-theme] .metric-select-label select,
+:root[data-theme] form input,
+:root[data-theme] form textarea { border-color: #51493e; background: #111110; color: #f5f2eb; }
+:root[data-theme] form input:focus,
+:root[data-theme] form textarea:focus,
+:root[data-theme] .settings-panel select:focus { border-color: #ffad4d; box-shadow: 0 0 0 3px #71461e; }
+:root[data-theme] .food-name strong,
+:root[data-theme] .food-stat strong,
+:root[data-theme] .lookup-product strong,
+:root[data-theme] .lookup-macros strong,
+:root[data-theme] .signed-in-card strong,
+:root[data-theme] .remaining-line strong { color: var(--ink); }
+:root[data-theme] .progress-track { background: #403a32; }
+:root[data-theme] .calorie-track span { background: linear-gradient(90deg, #ed7c27, #ffc15b); }
+:root[data-theme] .macros-icon,
+:root[data-theme] .calorie-icon { background: #3b2b1b; color: #ffc15b; }
+:root[data-theme] .chart-plot { border-color: #51493e; background: #24211d; }
+:root[data-theme] .divider::before,
+:root[data-theme] .divider::after { background: var(--line); }
+:root[data-theme] .toast { background: #3a2a19; color: #fff3e0; }
 
 @media (max-width: 720px) {
   .app-shell { width: min(100% - 36px, 500px); }
