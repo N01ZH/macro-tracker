@@ -100,6 +100,16 @@ test("the header dragon is decorative and leaves settings accessible", () => {
   assert.match(header, /<a class="brand"[^>]*aria-label="MacroTracker home"/);
 });
 
+test("main tabs have introductions and personalization precedes daily goals", () => {
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  for (const id of ["today-panel", "goals-panel", "analytics-panel", "chatgpt-panel"]) {
+    const panel = html.slice(html.indexOf(`id="${id}"`));
+    assert.match(panel.slice(0, 500), /class="tab-intro"/, `${id} needs an introduction`);
+  }
+  const goals = html.slice(html.indexOf('id="goals-panel"'), html.indexOf('id="analytics-panel"'));
+  assert.ok(goals.indexOf('id="goal-setup-form"') < goals.indexOf('id="goals-summary"'));
+});
+
 test("footer presents the support address and a decorative bicep", () => {
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   const footer = html.match(/<footer>([\s\S]*?)<\/footer>/)[1];
