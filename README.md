@@ -2,6 +2,8 @@
 
 A responsive daily food and macro tracker. Add or edit food manually, look up a packaged product by barcode, review week/month/lifetime nutrition charts, and track estimated protein quality. Guest data stays in the browser; signed-in users can sync food logs and goals with Supabase.
 
+Choose **Black & orange** or **Girly Pop** in Settings for a themed background pattern. The screen glows when today's calorie goal is reached; the glow resets when the total falls below the goal or a new day starts.
+
 ## Run locally
 
 Open `index.html` in a browser, or serve this folder over HTTP:
@@ -28,7 +30,7 @@ The workflow in `.github/workflows/pages.yml` deploys the site on every push to 
 
 Guest food entries, goals, allergy selections, and any personalized profile details are kept in local browser storage and are not synced between devices. Signed-in account data, including sensitive allergy selections, is stored in Supabase behind user-specific row-level security and cached locally. Barcode lookups send the barcode to Open Food Facts and, if no match is found there, USDA FoodData Central; allergy selections are not sent to these providers.
 
-In **Settings → Profile**, optionally save the country you live in; it is stored with your profile and synced when signed in. Name search currently remains limited to Sweden regardless of this setting.
+In **Settings**, optionally save the country you live in; start typing for suggestions and use **Change country** to edit it later. It is stored with your profile and synced when signed in. Name search currently remains limited to Sweden regardless of this setting.
 
 In **Add a food**, enter a name and choose **Find product by name**. Select the matching product to fill its nutrition and, when available, a small package or serving of up to 500 g/ml. Barcode lookups use the same small-package limit. Larger packages and unknown sizes default to 100 g/ml, and amounts remain editable. A volume used with per-100 g nutrition is an approximation of 1 g/ml. Product information may be incorrect or incomplete, so check the label, especially drained weights and allergens.
 
@@ -38,7 +40,7 @@ Select common allergies in Goals to display warnings when scanned or manually en
 
 Logged foods show **Allergic** only for a matching declared allergen and **Possible allergen** for trace or ingredient-text matches. The absence of a label does not mean the food is safe. These labels reflect the currently selected allergies and are not a safety determination. Available product allergen and trace tags are saved with the entry, including through edits and account sync; older and manually entered foods may lack them.
 
-Appearance offers Black & orange, Gray, and Girly Pop. An existing Extra dark preference moves to Black & orange.
+Appearance offers Black & orange and Girly Pop. Existing Gray or Extra dark preferences move to Black & orange.
 
 ## Accounts and cross-device sync
 
@@ -67,7 +69,7 @@ While a signed-in tab is visible, it checks for account updates every 15 seconds
 
 Personalized goals are available in the Goals tab in guest or signed-in mode. Users can set up once using date of birth, sex, height, weight, everyday activity, training type, and weight goal. Age is derived from the birthdate and goals are recalculated when age changes; sex, height, and birthdate stay tucked away until **Change profile details** is selected. The calorie estimate uses the Mifflin–St Jeor resting-energy equation, activity multipliers, and a modest 250 kcal goal adjustment. Protein is estimated at 1.2 g/kg for no structured training, 1.4 g/kg for endurance, and 1.6 g/kg for strength or sports; fat is set to 30% of calories and carbohydrate fills the remaining energy. These are general estimates, not medical advice. Personalized estimates are not offered to users under 18; they can skip setup and enter goals manually.
 
-Daily goals are read-only until **Change daily goals** is selected. A saved profile displays a quick weight editor; saving a new weight recalculates estimates and replaces manual goals. Appearance offers black/orange, extra dark, gray, and Girly Pop, saved on the current device.
+Daily goals are read-only until **Change daily goals** is selected. A saved profile displays a quick weight editor; saving a new weight recalculates estimates and replaces manual goals. Appearance is saved on the current device.
 
 Nutrition analytics compare logged days with the current goals. The weekly view covers the last seven days including today. Daily charts show intake as a percentage of the full-day goal; today's goal line, average comparisons and the advice card use the same estimated 07:00–22:00 pace as the daily bars. Advice flags nutrients more than 8% of their full-day goal behind that pace; the schedule is a rough guide, not a medical recommendation. Account charts begin on the account creation day; if that date is unavailable, they begin with the earliest recorded log. Guest charts also begin with their earliest log. Missing days are omitted from averages; the lifetime chart groups averages by month against full-day goals. Protein quality is a rough estimate based on product names, brand text, ingredient statements, and a small set of known barcodes for signals such as collagen, gelatin, and added amino acids. Wave Pear & Lime (7350160440028) and Lemon/Lime (7350160440035) protein waters are flagged based on their listed free amino acids even if the food database omits ingredients; check the current label, as products may change. Other products without enough information remain unverified. These estimates can be overridden while adding or editing a food.
 

@@ -7,17 +7,76 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261217-29">
-    <script src="supabase-config.js?v=20261217-29" defer></script>
-    <script src="username-utils.js?v=20261217-29" defer></script>
-    <script src="supabase-client.js?v=20261217-29" defer></script>
-    <script src="goal-targets.js?v=20261217-29" defer></script>
-    <script src="protein-quality.js?v=20261217-29" defer></script>
-    <script src="food-data-central.js?v=20261217-29" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261217-29" defer></script>
-    <script src="app.js?v=20261217-29" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261217-30">
+    <script src="supabase-config.js?v=20261217-30" defer></script>
+    <script src="username-utils.js?v=20261217-30" defer></script>
+    <script src="supabase-client.js?v=20261217-30" defer></script>
+    <script src="goal-targets.js?v=20261217-30" defer></script>
+    <script src="protein-quality.js?v=20261217-30" defer></script>
+    <script src="food-data-central.js?v=20261217-30" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261217-30" defer></script>
+    <script src="app.js?v=20261217-30" defer></script>
   </head>
   <body>
+    <svg class="black-pattern" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <pattern id="black-pattern-tile" width="300" height="240" patternUnits="userSpaceOnUse">
+          <g fill="none" stroke="#ff9a35" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" opacity=".3">
+            <g transform="translate(22 30) rotate(-12)">
+              <path d="M2 4h39v10H27l-3 7h-7l2-7h-5l-4 18H1l4-19H2z"/>
+              <path d="M9 8h20M30 14v4a5 5 0 0 1-5 5h-2"/>
+            </g>
+            <g transform="translate(47 143) rotate(15)">
+              <path d="M5 22C1 12 9 2 24 2c16 0 29 9 27 20-2 10-10 18-21 17-11-2-20-4-25-17Z"/>
+              <path d="M12 21c-2-6 4-12 13-12 10 0 19 6 18 13-1 6-7 10-14 9-8-1-15-4-17-10Z"/>
+              <path d="M51 23l7 3c6 1 4 9-1 8-2 5-9 2-8-2l-4-3"/>
+            </g>
+            <g transform="translate(146 16)">
+              <path d="M27 29C3 36 7 67 34 68c20 1 35-12 49-6 24 11 8 38-18 37-18 0-23-9-35-7-18 2-22 20-12 31 12 12 29 8 36 3"/>
+              <path d="M29 34c-15 7-11 24 6 25 21 0 36-12 52-5 31 15 11 52-22 53-18 0-25-8-35-7-9 1-13 9-7 15 7 7 16 5 23 1"/>
+              <path d="M24 28l-3-9 8 4 4-10 5 8 9-4-3 10c6 3 10 7 10 12l-9 4-7-2-6 4-7-4-7 2 3-8Z"/>
+              <path d="M35 31h1m8 0h1M45 39c9 2 15 6 20 12M29 39c-9 2-14 6-18 12M31 25l-5-8M41 24l5-8"/>
+              <path d="M47 61l3 6m8-8 3 6m8-9 4 6m8-3 5 5M63 99l-3 7m-6-8-4 6m-9-6-4 6"/>
+            </g>
+            <path d="M257 188v10m-5-5h10M112 97v8m-4-4h8"/>
+          </g>
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill="url(#black-pattern-tile)"/>
+    </svg>
+    <svg class="girly-pattern" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <pattern id="girly-pattern-tile" width="240" height="200" patternUnits="userSpaceOnUse">
+          <g fill="none" stroke="#dc75ad" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity=".34">
+            <g transform="translate(40 43)">
+              <ellipse cy="-11" rx="6" ry="10"/><ellipse cy="-11" rx="6" ry="10" transform="rotate(72)"/>
+              <ellipse cy="-11" rx="6" ry="10" transform="rotate(144)"/><ellipse cy="-11" rx="6" ry="10" transform="rotate(216)"/>
+              <ellipse cy="-11" rx="6" ry="10" transform="rotate(288)"/><circle r="4"/>
+            </g>
+            <g transform="translate(124 20) rotate(18 15 28)">
+              <path d="M4 23V13a11 11 0 0 1 22 0v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3Z"/>
+              <path d="M11 26v9a4 4 0 0 0 8 0v-9M10 10v9M20 10v9"/>
+            </g>
+            <g transform="translate(182 108) rotate(-12)">
+              <path d="M2 4h39v10H27l-3 7h-7l2-7h-5l-4 18H1l4-19H2z"/>
+              <path d="M9 8h20M30 14v4a5 5 0 0 1-5 5h-2"/>
+            </g>
+            <g transform="translate(69 147) rotate(-20)">
+              <path d="M4 23V13a11 11 0 0 1 22 0v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3Z"/>
+              <path d="M11 26v9a4 4 0 0 0 8 0v-9M10 10v9M20 10v9"/>
+            </g>
+            <g transform="translate(150 165) scale(.8)">
+              <ellipse cy="-11" rx="6" ry="10"/><ellipse cy="-11" rx="6" ry="10" transform="rotate(72)"/>
+              <ellipse cy="-11" rx="6" ry="10" transform="rotate(144)"/><ellipse cy="-11" rx="6" ry="10" transform="rotate(216)"/>
+              <ellipse cy="-11" rx="6" ry="10" transform="rotate(288)"/><circle r="4"/>
+            </g>
+            <path d="M196 37v10m-5-5h10M21 112v8m-4-4h8"/>
+          </g>
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill="url(#girly-pattern-tile)"/>
+    </svg>
+    <div id="goal-glow" aria-hidden="true" hidden></div>
     <div class="app-shell">
       <header class="topbar">
         <a class="brand" href="#" aria-label="MacroTracker home">
@@ -383,25 +442,30 @@
           <div><p class="eyebrow">MAKE IT YOURS</p><h2 id="settings-modal-title">Settings</h2></div>
           <button class="icon-button close-button" type="button" data-close aria-label="Close dialog">×</button>
         </div>
+        <section class="country-setting" aria-labelledby="country-setting-title">
+          <h3 id="country-setting-title">Country you live in</h3>
+          <div id="country-summary">Not set</div>
+          <button class="text-button" id="change-country" type="button">Set country</button>
+          <form id="profile-form" hidden>
+            <label>Country you live in<input id="profile-country" name="country" type="text" list="country-suggestions" autocomplete="country-name" maxlength="100" placeholder="Start typing a country"></label>
+            <datalist id="country-suggestions"></datalist>
+            <p class="form-note">Optional. Saved on this device and synced to your account when signed in. Name search currently shows products listed for Sweden regardless of this setting.</p>
+            <div class="account-actions">
+              <button class="button button-primary" type="submit">Save country</button>
+              <button class="button button-secondary" id="cancel-country" type="button">Cancel</button>
+            </div>
+          </form>
+        </section>
         <div class="settings-tabs" role="tablist" aria-label="Settings sections">
           <button class="settings-tab active" id="settings-tab-appearance" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-appearance" data-settings-tab="appearance">Appearance</button>
-          <button class="settings-tab" id="settings-tab-profile" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-profile" data-settings-tab="profile">Profile</button>
           <button class="settings-tab" id="settings-tab-account" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-account" data-settings-tab="account">Account</button>
         </div>
         <div class="settings-panel" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" data-settings-panel="appearance">
           <fieldset class="theme-choices" id="theme-choices">
             <legend>Appearance</legend>
             <label class="theme-choice"><input id="theme-light" type="radio" name="theme" value="light"><span>Black &amp; orange</span></label>
-            <label class="theme-choice"><input id="theme-gray" type="radio" name="theme" value="gray"><span>Gray</span></label>
             <label class="theme-choice"><input id="theme-girly" type="radio" name="theme" value="girly"><span>Girly Pop</span></label>
           </fieldset>
-        </div>
-        <div class="settings-panel" id="settings-panel-profile" role="tabpanel" aria-labelledby="settings-tab-profile" data-settings-panel="profile" hidden>
-          <form id="profile-form">
-            <label>Country you live in<input id="profile-country" name="country" type="text" autocomplete="country-name" maxlength="100" placeholder="e.g. Sweden"></label>
-            <p class="form-note">Optional. Saved on this device and synced to your account when signed in. Name search currently shows products listed for Sweden regardless of this setting.</p>
-            <button class="button button-primary button-wide" type="submit">Save country</button>
-          </form>
         </div>
         <div class="settings-panel" id="settings-panel-account" role="tabpanel" aria-labelledby="settings-tab-account" data-settings-panel="account" hidden>
           <p class="form-note account-note">Create an account to sync your food log and goals across devices. You can keep using MacroTracker without signing in.</p>

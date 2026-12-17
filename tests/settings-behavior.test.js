@@ -11,11 +11,12 @@ function createApp() {
   const elements = new Map();
   const stored = new Map();
   const themeColor = { content: "" };
-  const themes = ["light", "gray", "girly"].map((value) => ({ value, checked: false }));
+  const themes = ["light", "girly"].map((value) => ({ value, checked: false }));
   const allergies = ["milk", "peanuts"].map((value) => ({ value, checked: false }));
   const element = () => ({
-    hidden: false, disabled: false, textContent: "", value: "", handlers: {},
+    hidden: false, disabled: false, textContent: "", value: "", handlers: {}, children: [],
     addEventListener(type, handler) { this.handlers[type] = handler; },
+    append(...children) { this.children.push(...children); },
     focus() {}, reportValidity: () => true,
   });
   const get = (id) => {
@@ -32,7 +33,7 @@ function createApp() {
   const context = vm.createContext({
     window: { MacroMateSupabase: { peekSession: () => null }, MacroMateGoalTargets: goalTargets },
     localStorage: { getItem: (key) => stored.get(key) || null, setItem: (key, value) => stored.set(key, value) },
-    document: { getElementById: get, documentElement: { dataset: {} }, querySelector: () => themeColor, querySelectorAll: () => themes },
+    document: { getElementById: get, createElement: element, documentElement: { dataset: {} }, querySelector: () => themeColor, querySelectorAll: () => themes },
     FormData: class {
       constructor(form) { this.values = form.values; }
       [Symbol.iterator]() { return Object.entries(this.values)[Symbol.iterator](); }
@@ -43,7 +44,7 @@ function createApp() {
   vm.runInContext(source.slice(0, source.indexOf('byId("add-food-button").addEventListener')), context);
   vm.runInContext("saveState = () => {}; render = () => {}; renderGoalSetupForm = () => {}; showToast = () => {}; setAccountMessage = () => {}; closeModal = () => {};", context);
   const sections = [
-    ['byId("profile-form").addEventListener', 'document.querySelectorAll("[data-settings-tab]")'],
+    ['byId("change-country").addEventListener', 'document.querySelectorAll("[data-settings-tab]")'],
     ['byId("change-goals").addEventListener', "for (const allergen of ALLERGENS)"],
     ['byId("change-allergies").addEventListener', 'byId("change-weight").addEventListener'],
     ['byId("change-weight").addEventListener', 'document.querySelectorAll("[data-close]")'],
@@ -140,17 +141,61 @@ test("country is optional, persists in the profile, and preserves other profile 
   vm.runInContext(`state.profile = { allergies: ["milk"] };
     saveState = () => { persistActiveState(); return true; };
     globalThis.messages = []; showToast = (message) => messages.push(message);
-    selectSettingsTab("profile");`, app.context);
+    renderCountrySettings();`, app.context);
   assert.equal(app.get("profile-country").value, "");
+  assert.equal(app.get("profile-form").hidden, true);
+  assert.equal(app.get("change-country").textContent, "Set country");
+  trigger(app.get("change-country"), "click");
+  assert.equal(app.get("profile-form").hidden, false);
+  assert.ok(app.get("country-suggestions").children.some((option) => option.value === "Sweden"));
+  assert.ok(app.get("country-suggestions").children.some((option) => option.value === "United States"));
+  const count = app.get("country-suggestions").children.length;
   app.get("profile-country").value = "  Sweden  ";
   trigger(app.get("profile-form"), "submit");
   assert.equal(app.get("profile-country").value, "Sweden");
+  assert.equal(app.get("country-summary").textContent, "Sweden");
+  assert.equal(app.get("profile-form").hidden, true);
+  assert.equal(app.get("change-country").textContent, "Change country");
   assert.equal(vm.runInContext('loadState("macromate.v1.guest").profile.country', app.context), "Sweden");
   assert.equal(vm.runInContext('loadState("macromate.v1.guest").profile.allergies[0]', app.context), "milk");
   assert.equal(app.context.messages[0], "Country saved.");
+  trigger(app.get("change-country"), "click");
+  assert.equal(app.get("country-suggestions").children.length, count);
+  app.get("profile-country").value = "Norway";
+  trigger(app.get("cancel-country"), "click");
+  assert.equal(app.get("country-summary").textContent, "Sweden");
+  assert.equal(app.get("profile-form").hidden, true);
+  trigger(app.get("change-country"), "click");
   app.get("profile-country").value = "";
   trigger(app.get("profile-form"), "submit");
   assert.equal(vm.runInContext('loadState("macromate.v1.guest").profile.country', app.context), "");
+});
+
+test("a failed country save remains editable and does not show success", () => {
+  const app = createApp();
+  vm.runInContext(`state.profile = { country: "Sweden" }; saveState = () => false;
+    globalThis.messages = []; showToast = (message) => messages.push(message);
+    renderCountrySettings();`, app.context);
+  trigger(app.get("change-country"), "click");
+  app.get("profile-country").value = "Norway";
+  trigger(app.get("profile-form"), "submit");
+  assert.equal(app.get("profile-form").hidden, false);
+  assert.equal(app.context.messages.length, 0);
+  trigger(app.get("cancel-country"), "click");
+  assert.equal(app.get("country-summary").textContent, "Sweden");
+  assert.equal(vm.runInContext("state.profile.country", app.context), "Sweden");
+});
+
+test("switching accounts refreshes and locks the displayed country", () => {
+  const app = createApp();
+  vm.runInContext('state.profile = { country: "Sweden" }; renderCountrySettings();', app.context);
+  trigger(app.get("change-country"), "click");
+  app.get("profile-country").value = "Unfinished edit";
+  app.get("settings-modal").hidden = false;
+  vm.runInContext('applyState({ profile: { country: "Norway" }, entries: [], goals: {} })', app.context);
+  assert.equal(app.get("country-summary").textContent, "Norway");
+  assert.equal(app.get("profile-country").value, "Norway");
+  assert.equal(app.get("profile-form").hidden, true);
 });
 
 test("saving edited daily goals locks the form", () => {
@@ -246,12 +291,12 @@ test("main tab keys wrap, focus and activate tabs with their panels", () => {
   assert.equal(app.context.document.activeElement, tabs[3]);
 });
 
-test("theme preferences survive initialization and legacy dark migrates safely", () => {
+test("theme preferences survive initialization and removed themes migrate safely", () => {
   const app = createApp();
   for (const theme of ["light", "dark", "gray", "girly"]) {
     app.stored.set("macromate.theme", theme);
     vm.runInContext("initializeTheme()", app.context);
-    const expected = theme === "dark" ? "light" : theme;
+    const expected = ["dark", "gray"].includes(theme) ? "light" : theme;
     assert.equal(app.context.document.documentElement.dataset.theme, expected);
     assert.equal(app.stored.get("macromate.theme"), expected);
     assert.deepEqual(app.themes.filter((input) => input.checked).map((input) => input.value), [expected]);

@@ -81,6 +81,7 @@ let analyticsMetric = "all";
 let summaryScope = null;
 let summaryValid = false;
 let legacyRecoveryPreview = null;
+let countryProfileBeforeEdit = null;
 
 const byId = (id) => document.getElementById(id);
 const modals = ["food-modal", "scanner-modal", "settings-modal", "allergen-alert-modal"].map(byId);
@@ -514,6 +515,7 @@ function applyState(nextState) {
   state.goals = { ...DEFAULT_GOALS, ...(nextState.goals || {}) };
   state.entries = Array.isArray(nextState.entries) ? nextState.entries.filter((entry) => entry.date === state.date) : [];
   state.profile = nextState.profile || null;
+  if (!byId("settings-modal").hidden) renderCountrySettings();
 }
 
 async function activateAccount(user, { guestData = null, bootstrap = false } = {}) {
@@ -665,10 +667,10 @@ function persistActiveState() {
 }
 
 function setTheme(theme) {
-  if (!["light", "gray", "girly"].includes(theme)) theme = "light";
+  if (!["light", "girly"].includes(theme)) theme = "light";
   document.documentElement.dataset.theme = theme;
   localStorage.setItem(THEME_STORAGE_KEY, theme);
-  document.querySelector('meta[name="theme-color"]').content = { light: "#111110", gray: "#f1f2f4", girly: "#fff5fb" }[theme];
+  document.querySelector('meta[name="theme-color"]').content = { light: "#111110", girly: "#fff5fb" }[theme];
   document.querySelectorAll('input[name="theme"]').forEach((input) => { input.checked = input.value === theme; });
 }
 
@@ -732,6 +734,7 @@ function showAuthCallbackResult() {
     showAccountAuthPanel("reset");
     setAccountMessage("Choose a new password for your account.");
   }
+  renderCountrySettings();
   showModal(byId("settings-modal"));
   if (!error) byId("password-reset-form").querySelector('input[name="password"]')?.focus();
 }
@@ -791,7 +794,6 @@ function renderAllergySettings() {
 }
 
 function selectSettingsTab(name) {
-  if (name === "profile") byId("profile-country").value = state.profile?.country || "";
   document.querySelectorAll("[data-settings-tab]").forEach((tab) => {
     const isActive = tab.dataset.settingsTab === name;
     tab.classList.toggle("active", isActive);
@@ -801,6 +803,31 @@ function selectSettingsTab(name) {
   document.querySelectorAll("[data-settings-panel]").forEach((panel) => {
     panel.hidden = panel.dataset.settingsPanel !== name;
   });
+}
+
+function renderCountrySettings() {
+  const country = typeof state.profile?.country === "string" ? state.profile.country : "";
+  byId("profile-country").value = country;
+  byId("country-summary").textContent = country || "Not set";
+  byId("country-summary").hidden = false;
+  byId("change-country").textContent = country ? "Change country" : "Set country";
+  byId("change-country").hidden = false;
+  byId("profile-form").hidden = true;
+}
+
+function populateCountrySuggestions() {
+  const list = byId("country-suggestions");
+  if (list.children.length) return;
+  const codes = "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW";
+  const displayNames = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["en"], { type: "region" }) : null;
+  const names = displayNames
+    ? codes.split(" ").map((code) => displayNames.of(code))
+    : ["Denmark", "Finland", "Iceland", "Norway", "Sweden"];
+  for (const name of names.sort((a, b) => a.localeCompare(b))) {
+    const option = document.createElement("option");
+    option.value = name;
+    list.append(option);
+  }
 }
 
 function fmt(value) {
@@ -1199,6 +1226,7 @@ function render() {
     for (const key of ["calories", ...MACROS]) sum[key] += Number(entry[key]) || 0;
     return sum;
   }, { calories: 0, protein: 0, carbs: 0, fat: 0 });
+  byId("goal-glow").hidden = totals.calories < (Number(state.goals.calories) || DEFAULT_GOALS.calories);
   const lowerQualityProtein = state.entries.reduce((sum, entry) => {
     const estimate = window.MacroTrackerProteinQuality.estimateProteinQuality({
       name: entry.name,
@@ -1981,7 +2009,8 @@ async function stopCamera() {
 
 byId("add-food-button").addEventListener("click", openAddFoodForm);
 
-if (["theme-choices", "theme-light", "theme-gray", "theme-girly", "goals-summary", "allergy-summary",
+if (["theme-choices", "theme-light", "theme-girly", "goal-glow", "profile-form", "profile-country",
+  "country-summary", "country-suggestions", "change-country", "cancel-country", "goals-summary", "allergy-summary",
   "summary-calories", "summary-protein", "summary-carbs", "summary-fat",
   "change-allergies", "cancel-allergies"].some((id) => !byId(id))) {
   const message = document.createElement("p");
@@ -2015,15 +2044,34 @@ byId("scan-button").addEventListener("click", () => {
 byId("settings-button").addEventListener("click", () => {
   selectSettingsTab("appearance");
   renderAccountPanel();
+  renderCountrySettings();
   showModal(byId("settings-modal"));
 });
 
+byId("change-country").addEventListener("click", () => {
+  countryProfileBeforeEdit = state.profile;
+  populateCountrySuggestions();
+  byId("country-summary").hidden = true;
+  byId("change-country").hidden = true;
+  byId("profile-form").hidden = false;
+  byId("profile-country").focus();
+});
+byId("cancel-country").addEventListener("click", () => {
+  if (state.profile !== countryProfileBeforeEdit) {
+    state.profile = countryProfileBeforeEdit;
+    saveState();
+  }
+  renderCountrySettings();
+});
 byId("profile-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const country = byId("profile-country").value.trim();
   state.profile = { ...state.profile, country };
   byId("profile-country").value = country;
-  if (saveState()) showToast("Country saved.");
+  if (saveState()) {
+    renderCountrySettings();
+    showToast("Country saved.");
+  }
 });
 
 document.querySelectorAll("[data-settings-tab]").forEach((tab) => {
