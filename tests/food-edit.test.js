@@ -18,6 +18,7 @@ function createApp() {
   const element = () => ({
     hidden: false, textContent: "", style: {}, children: [], handlers: {},
     querySelector: () => ({ focus() {} }),
+    setAttribute(name, value) { this[name] = value; },
     replaceChildren(...children) { this.children = children; },
     append(...children) { this.children.push(...children); },
     addEventListener(type, handler) { this.handlers[type] = handler; },
@@ -66,8 +67,79 @@ function createApp() {
   const end = source.indexOf('byId("add-food-button").addEventListener');
   assert.notEqual(end, -1);
   vm.runInContext(source.slice(0, end), context);
+  vm.runInContext('setFoodFormMode("search")', context);
   return { context, elements, form, foodList, source };
 }
+
+test("add-food modes show the right fields and keep the portion editable", () => {
+  const app = createApp();
+  vm.runInContext("openAddFoodForm()", app.context);
+  assert.equal(app.form.elements.amount.value, "100");
+  assert.equal(app.elements.get("food-name-fields").disabled, true);
+  assert.equal(app.elements.get("food-nutrition-fields").disabled, true);
+  assert.equal(app.elements.get("food-submit-button").hidden, true);
+
+  app.form.elements.amount.value = "250";
+  vm.runInContext('setFoodFormMode("search")', app.context);
+  assert.equal(app.form.elements.amount.value, "250");
+  assert.equal(app.elements.get("food-name-fields").hidden, false);
+  assert.equal(app.elements.get("food-search-section").hidden, false);
+  assert.equal(app.elements.get("food-custom-details").hidden, true);
+  assert.equal(app.elements.get("food-nutrition-fields").disabled, true);
+
+  vm.runInContext('setFoodFormMode("custom")', app.context);
+  assert.equal(app.form.elements.amount.value, "250");
+  assert.equal(app.elements.get("food-search-section").hidden, true);
+  assert.equal(app.elements.get("food-custom-details").hidden, false);
+  assert.equal(app.elements.get("food-nutrition-fields").disabled, false);
+  assert.equal(app.elements.get("food-submit-button").hidden, false);
+});
+
+test("food dialog follows the visual viewport and keeps focused fields visible", () => {
+  const app = createApp();
+  const modal = app.elements.get("food-modal");
+  const properties = {};
+  modal.style.setProperty = (name, value) => { properties[name] = value; };
+  app.context.window.visualViewport = { offsetTop: 80, height: 360 };
+  vm.runInContext("updateFoodModalViewport()", app.context);
+  assert.equal(properties["--food-viewport-top"], "80px");
+  assert.equal(properties["--food-viewport-height"], "360px");
+  let scrolled = false;
+  const input = { matches: () => true, scrollIntoView: () => { scrolled = true; } };
+  modal.contains = (target) => target === input;
+  modal.hidden = false;
+  app.context.document.activeElement = input;
+  vm.runInContext("keepFoodFieldVisible()", app.context);
+  assert.equal(scrolled, true);
+  scrolled = false;
+  modal.hidden = true;
+  vm.runInContext("keepFoodFieldVisible()", app.context);
+  assert.equal(scrolled, false);
+});
+
+test("viewport resizing updates the food dialog and reveals the focused field", () => {
+  const app = createApp();
+  const modal = app.elements.get("food-modal");
+  const properties = {};
+  const handlers = {};
+  modal.style.setProperty = (name, value) => { properties[name] = value; };
+  app.context.window.visualViewport = {
+    offsetTop: 70, height: 320,
+    addEventListener(name, handler) { handlers[name] = handler; },
+  };
+  app.context.setTimeout = (handler) => handler();
+  let scrolled = false;
+  const input = { matches: () => true, scrollIntoView: () => { scrolled = true; } };
+  modal.contains = (target) => target === input;
+  app.context.document.activeElement = input;
+  const start = app.source.indexOf("if (window.visualViewport) {");
+  const end = app.source.indexOf('byId("camera-start").addEventListener', start);
+  vm.runInContext(app.source.slice(start, end), app.context);
+  handlers.resize();
+  assert.equal(properties["--food-viewport-height"], "320px");
+  assert.equal(properties["--food-viewport-top"], "70px");
+  assert.equal(scrolled, true);
+});
 
 test("name search lets the user choose a product and preserves its allergen and barcode data", async () => {
   const app = createApp();
@@ -92,8 +164,11 @@ test("name search lets the user choose a product and preserves its allergen and 
   assert.equal(option.children[1].children[0].textContent, "Tonfisk i vatten");
   assert.equal(option.children[1].children[1].textContent, "Abba · 150 g");
   option.handlers.click();
+  assert.equal(app.elements.get("food-nutrition-fields").disabled, false);
+  assert.equal(app.elements.get("food-custom-details").hidden, true);
   assert.equal(app.form.elements.amount.value, "150");
   assert.equal(app.form.elements.protein.value, "23");
+  app.form.elements.amount.value = "225";
   vm.runInContext(`addEntry = (product, amount) => { globalThis.addedProduct = product; globalThis.addedAmount = amount; };
     closeModal = () => {}; showAddedAllergenAlert = () => {};`, app.context);
   const start = app.source.indexOf('byId("food-form").addEventListener("submit"');
@@ -101,7 +176,7 @@ test("name search lets the user choose a product and preserves its allergen and 
   vm.runInContext(app.source.slice(start, end), app.context);
   app.form.values = Object.fromEntries(Object.entries(app.form.elements).map(([name, field]) => [name, field.value]));
   app.form.handlers.submit({ preventDefault() {}, currentTarget: app.form });
-  assert.equal(app.context.addedAmount, 150);
+  assert.equal(app.context.addedAmount, 225);
   assert.equal(app.context.addedProduct.barcode, "1234567890123");
   assert.deepEqual(Array.from(app.context.addedProduct.allergenTags), ["en:fish"]);
   assert.deepEqual(Array.from(app.context.addedProduct.traceTags), ["en:milk"]);
@@ -162,6 +237,20 @@ test("a stale failed name search does not start the USDA fallback", async () => 
   await pending;
   assert.equal(calls, 1);
   assert.equal(app.elements.get("food-search-status").textContent, "");
+});
+
+test("switching to custom mode ignores a pending name search", async () => {
+  const app = createApp();
+  app.form.elements.name.value = "Food";
+  let release;
+  app.context.fetch = () => new Promise((resolve) => { release = resolve; });
+  const pending = vm.runInContext("searchFoodProducts()", app.context);
+  vm.runInContext('setFoodFormMode("custom")', app.context);
+  release({ ok: true, json: async () => ({ products: [] }) });
+  await pending;
+  assert.equal(app.elements.get("food-search-status").textContent, "");
+  assert.equal(app.elements.get("food-custom-details").hidden, false);
+  assert.equal(app.elements.get("food-nutrition-fields").disabled, false);
 });
 
 test("USDA fallback reports no Swedish results and cannot show unverified products", async () => {
@@ -310,6 +399,7 @@ test("food-list edit click and form submit update the in-memory entry without re
 
 test("adding a manual food opens an allergen alert only for matching ingredients", () => {
   const app = createApp();
+  vm.runInContext('setFoodFormMode("custom")', app.context);
   vm.runInContext(`state.profile = { allergies: ["milk"] };
     addEntry = () => {}; closeModal = () => {}; showToast = () => {};
     globalThis.shown = []; showModal = (modal) => shown.push(modal);`, app.context);
@@ -326,8 +416,29 @@ test("adding a manual food opens an allergen alert only for matching ingredients
   assert.equal(app.context.shown.length, 1);
 });
 
+test("custom product nutrition scales to the chosen amount", () => {
+  const app = createApp();
+  app.context.crypto = require("node:crypto").webcrypto;
+  vm.runInContext(`setFoodFormMode("custom"); render = () => {}; closeModal = () => {};
+    showToast = () => {}; showAddedAllergenAlert = () => {};`, app.context);
+  const start = app.source.indexOf('byId("food-form").addEventListener("submit"');
+  const end = app.source.indexOf('byId("barcode-form").addEventListener', start);
+  vm.runInContext(app.source.slice(start, end), app.context);
+  app.form.values = { name: "Oats", brand: "Brand", ingredients: "oats", amount: "250",
+    calories: "100", protein: "8", carbs: "20", fat: "2" };
+  app.form.handlers.submit({ preventDefault() {}, currentTarget: app.form });
+  const entry = vm.runInContext("state.entries[0]", app.context);
+  assert.equal(entry.amount, 250);
+  assert.equal(entry.calories, 250);
+  assert.equal(entry.protein, 20);
+  assert.equal(entry.carbs, 50);
+  assert.equal(entry.fat, 5);
+  assert.equal(entry.ingredients, "oats");
+});
+
 test("a storage failure is not replaced by a success message when adding food", () => {
   const app = createApp();
+  vm.runInContext('setFoodFormMode("custom")', app.context);
   app.context.crypto = require("node:crypto").webcrypto;
   app.context.console = { error() {} };
   app.context.localStorage.setItem = () => { throw new Error("storage full"); };

@@ -55,6 +55,7 @@ let activeBarcodeProduct = null;
 let barcodeLookupGeneration = 0;
 let foodSearchGeneration = 0;
 let selectedManualProduct = null;
+let foodFormMode = null;
 let cameraScanner = null;
 let cameraStarting = false;
 let cameraStopping = null;
@@ -1315,12 +1316,33 @@ function escapeHtml(text) {
 
 function showModal(modal) {
   modals.forEach((item) => { item.hidden = item !== modal; });
+  if (modal === byId("food-modal")) {
+    updateFoodModalViewport();
+    modal.scrollTop = 0;
+  }
   modal.querySelector("input, button")?.focus();
 }
 
 function closeModal(modal) {
   modal.hidden = true;
   if (modal === byId("scanner-modal")) stopCamera();
+  if (modal === byId("food-modal")) foodSearchGeneration += 1;
+}
+
+function updateFoodModalViewport() {
+  const viewport = window.visualViewport;
+  if (!viewport) return;
+  const style = byId("food-modal").style;
+  style.setProperty("--food-viewport-top", `${viewport.offsetTop}px`);
+  style.setProperty("--food-viewport-height", `${viewport.height}px`);
+}
+
+function keepFoodFieldVisible() {
+  const modal = byId("food-modal");
+  const active = document.activeElement;
+  if (!modal.hidden && active && modal.contains(active) && active.matches("input, textarea, select")) {
+    active.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
 }
 
 function resetGoalsForm() {
@@ -1403,6 +1425,7 @@ function openAddFoodForm() {
   resetFoodProductSearch();
   const form = byId("food-form");
   form.reset();
+  setFoodFormMode(null);
   form.elements.amount.value = "100";
   byId("food-amount-label").textContent = "Amount (g)";
   byId("food-modal-title").textContent = "Add a food";
@@ -1416,6 +1439,7 @@ function openEditFoodForm(entry) {
   resetFoodProductSearch();
   const form = byId("food-form");
   form.reset();
+  setFoodFormMode("edit");
   form.elements.name.value = entry.name;
   form.elements.brand.value = entry.brand || "";
   form.elements.ingredients.value = entry.ingredients || "";
@@ -1451,11 +1475,37 @@ function resetFormError(id) {
 function resetFoodProductSearch() {
   foodSearchGeneration += 1;
   selectedManualProduct = null;
-  byId("food-search-section").hidden = Boolean(editingEntryId);
   byId("food-search-results").replaceChildren();
   byId("food-search-status").textContent = "";
   byId("food-search-button").disabled = false;
   setFoodFormUnit("g");
+}
+
+function updateFoodFormVisibility() {
+  const hasMode = Boolean(foodFormMode);
+  const showNutrition = foodFormMode === "custom" || foodFormMode === "edit" ||
+    (foodFormMode === "search" && Boolean(selectedManualProduct));
+  byId("food-mode-choices").hidden = foodFormMode === "edit";
+  byId("food-mode-search").setAttribute("aria-pressed", String(foodFormMode === "search"));
+  byId("food-mode-custom").setAttribute("aria-pressed", String(foodFormMode === "custom"));
+  byId("food-name-fields").hidden = !hasMode;
+  byId("food-name-fields").disabled = !hasMode;
+  byId("food-search-section").hidden = foodFormMode !== "search";
+  byId("food-custom-details").hidden = foodFormMode !== "custom" && foodFormMode !== "edit";
+  byId("food-nutrition-fields").hidden = !showNutrition;
+  byId("food-nutrition-fields").disabled = !showNutrition;
+  byId("food-submit-button").hidden = !showNutrition;
+}
+
+function setFoodFormMode(mode) {
+  foodSearchGeneration += 1;
+  selectedManualProduct = null;
+  foodFormMode = mode;
+  byId("food-search-results").replaceChildren();
+  byId("food-search-status").textContent = "";
+  byId("food-search-button").disabled = false;
+  resetFormError("food-form-error");
+  updateFoodFormVisibility();
 }
 
 function setFoodFormUnit(unit) {
@@ -1475,6 +1525,7 @@ function selectFoodSearchProduct(product) {
   form.elements.amount.value = String(product.defaultAmount || 100);
   for (const key of ["calories", ...MACROS]) form.elements[key].value = String(product[key]);
   setFoodFormUnit(product.unit || "g");
+  updateFoodFormVisibility();
   byId("food-search-results").replaceChildren();
   const approximate = product.unit === "g" && product.volumeMl && product.defaultAmount
     ? " Volume is approximated as 1 g/ml." : "";
@@ -1490,6 +1541,7 @@ async function searchFoodProducts() {
   const results = byId("food-search-results");
   const status = byId("food-search-status");
   selectedManualProduct = null;
+  updateFoodFormVisibility();
   results.replaceChildren();
   if (query.length < 2) {
     status.textContent = "Enter at least two characters to search.";
@@ -2015,6 +2067,7 @@ async function stopCamera() {
 byId("add-food-button").addEventListener("click", openAddFoodForm);
 
 if (["theme-choices", "theme-light", "theme-girly", "goal-glow", "goal-arm", "goal-arm-under", "goal-arm-met", "account-signed-in-actions", "profile-form", "profile-country",
+  "food-mode-choices", "food-mode-search", "food-mode-custom", "food-name-fields", "food-custom-details", "food-nutrition-fields",
   "country-summary", "country-suggestions", "change-country", "cancel-country", "goals-summary", "allergy-summary",
   "summary-calories", "summary-protein", "summary-carbs", "summary-fat",
   "change-allergies", "cancel-allergies"].some((id) => !byId(id))) {
@@ -2184,6 +2237,10 @@ document.addEventListener("keydown", (event) => {
 
 byId("food-form").addEventListener("submit", (event) => {
   event.preventDefault();
+  if (!foodFormMode || (foodFormMode === "search" && !selectedManualProduct)) {
+    byId("food-form-error").textContent = "Choose a custom product or select a search result first.";
+    return;
+  }
   const form = event.currentTarget;
   const values = Object.fromEntries(new FormData(form));
   const amount = Number(values.amount);
@@ -2233,17 +2290,31 @@ byId("barcode-form").addEventListener("submit", (event) => {
   lookupBarcode(new FormData(event.currentTarget).get("barcode").trim());
 });
 
+byId("food-mode-search").addEventListener("click", () => setFoodFormMode("search"));
+byId("food-mode-custom").addEventListener("click", () => setFoodFormMode("custom"));
 byId("food-search-button").addEventListener("click", searchFoodProducts);
 for (const field of ["name", "brand"]) {
   byId("food-form").elements[field].addEventListener("input", () => {
     foodSearchGeneration += 1;
     const hadSelection = Boolean(selectedManualProduct);
     selectedManualProduct = null;
+    updateFoodFormVisibility();
     byId("food-search-button").disabled = false;
     byId("food-search-results").replaceChildren();
     byId("food-search-status").textContent = hadSelection ? "Product selection cleared. Check nutrition and allergens." : "";
   });
 }
+
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", () => {
+    updateFoodModalViewport();
+    setTimeout(keepFoodFieldVisible, 50);
+  });
+  window.visualViewport.addEventListener("scroll", updateFoodModalViewport);
+}
+byId("food-modal").addEventListener("focusin", () => {
+  setTimeout(keepFoodFieldVisible, 250);
+});
 
 byId("camera-start").addEventListener("click", startCamera);
 
