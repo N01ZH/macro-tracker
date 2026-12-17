@@ -129,6 +129,12 @@
               </details>
             </div>
           </div>
+          <div class="analytics-share">
+            <button class="button button-secondary" id="copy-analytics-summary" type="button">Copy summary for ChatGPT</button>
+            <p class="analytics-copy-status" id="analytics-copy-status" role="status" aria-live="polite"></p>
+            <label class="analytics-copy-label" id="analytics-copy-label" for="analytics-copy-fallback" hidden>Copy this summary manually</label>
+            <textarea class="analytics-copy-fallback" id="analytics-copy-fallback" rows="12" readonly hidden></textarea>
+          </div>
           <div class="card chart-card">
             <div class="chart-heading">
               <h3 id="analytics-chart-title">Daily nutrition</h3>
