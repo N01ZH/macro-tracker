@@ -8,6 +8,21 @@ const DEFAULT_GOALS = { calories: 2000, protein: 150, carbs: 220, fat: 65 };
 const MACROS = ["protein", "carbs", "fat"];
 const KNOWN_DRINK_VOLUMES_ML = { "7350160440035": 330 };
 const PROFILE_PROTEIN_FACTORS = { general: 1.2, endurance: 1.4, strength: 1.6, sports: 1.6 };
+const ALLERGENS = [
+  { id: "milk", label: "Milk", tags: ["en:milk"], words: /\b(milk|whey|casein|lactose)\b/i },
+  { id: "eggs", label: "Eggs", tags: ["en:eggs"], words: /\beggs?\b/i },
+  { id: "peanuts", label: "Peanuts", tags: ["en:peanuts"], words: /\bpeanuts?\b/i },
+  { id: "nuts", label: "Tree nuts", tags: ["en:nuts"], words: /\b(almonds?|hazelnuts?|walnuts?|cashews?|pecans?|pistachios?|macadamias?|brazil nuts?)\b/i },
+  { id: "soybeans", label: "Soy", tags: ["en:soybeans"], words: /\b(soy|soya|soybeans?)\b/i },
+  { id: "gluten", label: "Gluten / wheat", tags: ["en:gluten"], words: /\b(gluten|wheat|barley|rye)\b/i },
+  { id: "fish", label: "Fish", tags: ["en:fish"], words: /\b(fish|salmon|tuna|cod|anchov(?:y|ies))\b/i },
+  { id: "shellfish", label: "Shellfish", tags: ["en:crustaceans", "en:molluscs"], words: /\b(shellfish|shrimp|prawns?|crab|lobster|mussels?|oysters?|clams?)\b/i },
+  { id: "sesame", label: "Sesame", tags: ["en:sesame-seeds"], words: /\bsesame\b/i },
+  { id: "celery", label: "Celery", tags: ["en:celery"], words: /\bcelery\b/i },
+  { id: "mustard", label: "Mustard", tags: ["en:mustard"], words: /\bmustard\b/i },
+  { id: "lupin", label: "Lupin", tags: ["en:lupin"], words: /\blupin\b/i },
+  { id: "sulfites", label: "Sulfites", tags: ["en:sulphur-dioxide-and-sulphites"], words: /\bsul(?:f|ph)ites?\b/i },
+];
 const ANALYTICS_METRICS = {
   calories: { label: "Calories", unit: "kcal" },
   protein: { label: "Protein", unit: "g" },
@@ -164,7 +179,7 @@ function queueAccountRefresh() {
 }
 
 async function refreshAccountNow() {
-  if (!currentUser || !cloudSyncReady || !syncInfo || syncInfo.dirty) return;
+  if (!currentUser || !cloudSyncReady || !syncInfo || syncInfo.dirty || !byId("settings-modal").hidden) return;
   const userId = currentUser.id;
   const generation = activationGeneration;
   const startingEditCount = editCount;
@@ -173,7 +188,7 @@ async function refreshAccountNow() {
   const storedSync = localStorage.getItem(`${storageKey}.sync`);
   if (loadSyncInfo().dirty) return;
   const remoteData = await window.MacroMateSupabase.getUserData(userId);
-  if (generation !== activationGeneration || currentUser?.id !== userId || !cloudSyncReady
+  if (generation !== activationGeneration || currentUser?.id !== userId || !cloudSyncReady || !byId("settings-modal").hidden
     || syncInfo.dirty || editCount !== startingEditCount || activeStorageKey !== storageKey
     || storedState !== localStorage.getItem(storageKey)
     || storedSync !== localStorage.getItem(`${storageKey}.sync`)) return;
@@ -351,18 +366,18 @@ function persistActiveState() {
   localStorage.setItem(STORAGE_KEY, serialized);
 }
 
-function setTheme(isDark) {
-  const theme = isDark ? "dark" : "light";
+function setTheme(theme) {
+  if (!["light", "dark", "gray", "girly"].includes(theme)) theme = "light";
   document.documentElement.dataset.theme = theme;
   localStorage.setItem(THEME_STORAGE_KEY, theme);
-  document.querySelector('meta[name="theme-color"]').content = isDark ? "#080808" : "#111110";
-  const toggle = byId("theme-toggle");
-  if (toggle) toggle.checked = isDark;
+  document.querySelector('meta[name="theme-color"]').content = { light: "#111110", dark: "#080808", gray: "#202124", girly: "#32182f" }[theme];
+  const select = byId("theme-select");
+  if (select) select.value = theme;
 }
 
 function initializeTheme() {
   const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
-  setTheme(savedTheme === "dark");
+  setTheme(savedTheme);
 }
 
 function setAccountMessage(message, isError = false) {
@@ -402,14 +417,22 @@ function renderGoalSetupForm() {
   const form = byId("goal-setup-form");
   if (!form) return;
   const profile = state.profile;
-  const hasSavedProfile = Boolean(profile && !profile.goalSetupSkipped);
-  const showForm = editingGoalProfile || !profile;
+  const hasSavedProfile = Boolean(profile && !profile.goalSetupSkipped && (profile.birthDate || profile.age || profile.weightKg));
+  const showForm = editingGoalProfile || (!hasSavedProfile && !profile?.goalSetupSkipped);
   form.hidden = !showForm;
   byId("goal-profile-summary").hidden = !hasSavedProfile || editingGoalProfile;
   byId("goal-profile-change").hidden = !hasSavedProfile || editingGoalProfile;
   byId("goal-setup-open").hidden = !profile?.goalSetupSkipped || editingGoalProfile;
   byId("cancel-goal-profile-edit").hidden = !editingGoalProfile;
   byId("skip-goal-setup").hidden = hasSavedProfile;
+  byId("weight-section").hidden = !hasSavedProfile || editingGoalProfile;
+  if (hasSavedProfile) byId("current-weight").textContent = String(profile.weightKg);
+  byId("weight-form").hidden = true;
+  byId("change-weight").hidden = false;
+  const selectedAllergies = Array.isArray(profile?.allergies) ? profile.allergies : [];
+  byId("allergy-options").querySelectorAll('input[type="checkbox"]').forEach((input) => {
+    input.checked = selectedAllergies.includes(input.value);
+  });
   if (showForm && profile) {
     for (const key of ["birthDate", "sex", "heightCm", "weightKg", "activityLevel", "trainingType", "weightGoal"]) {
       if (profile[key] !== undefined && form.elements[key]) form.elements[key].value = profile[key];
@@ -720,7 +743,34 @@ function showModal(modal) {
 
 function closeModal(modal) {
   modal.hidden = true;
+  if (modal === byId("settings-modal")) resetGoalsForm();
   if (modal === byId("scanner-modal")) stopCamera();
+}
+
+function resetGoalsForm() {
+  const form = byId("goals-form");
+  for (const key of ["calories", ...MACROS]) form.elements[key].value = state.goals[key];
+  byId("goals-fields").disabled = true;
+  byId("change-goals").hidden = false;
+  byId("goals-edit-actions").hidden = true;
+}
+
+function assessAllergens(product, selections) {
+  const tags = Array.isArray(product.allergenTags) ? product.allergenTags : [];
+  const traces = Array.isArray(product.traceTags) ? product.traceTags : [];
+  const ingredients = typeof product.ingredients === "string" ? product.ingredients : "";
+  const traceStart = ingredients.search(/\b(may contain|might contain|traces? of|shared (?:equipment|facility))\b/i);
+  const ingredientText = traceStart < 0 ? ingredients : ingredients.slice(0, traceStart);
+  const traceText = traceStart < 0 ? "" : ingredients.slice(traceStart);
+  const declared = [];
+  const possible = [];
+  for (const allergen of ALLERGENS) {
+    if (!selections.includes(allergen.id)) continue;
+    if (allergen.tags.some((tag) => tags.includes(tag))) declared.push(allergen.label);
+    if (allergen.tags.some((tag) => traces.includes(tag)) || allergen.words.test(traceText)
+      || allergen.words.test(ingredientText)) possible.push(allergen.label);
+  }
+  return { declared, possible };
 }
 
 function showToast(message) {
@@ -836,6 +886,8 @@ function productFromOpenFoodFacts(data, barcode) {
     name: productName,
     brand: product.brands ? product.brands.split(",")[0].trim() : "",
     ingredients: product.ingredients_text || product.ingredients_text_en || "",
+    allergenTags: product.allergens_tags,
+    traceTags: product.traces_tags,
     barcode,
     unit: String(product.nutrition_data_per || "").replace(/\s/g, "").toLowerCase() === "100ml" ? "ml" : "g",
     defaultAmount: volumeMl,
@@ -850,7 +902,7 @@ function productFromOpenFoodFacts(data, barcode) {
 }
 
 async function lookupOpenFoodFacts(barcode) {
-  const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=code,product_name,product_name_en,abbreviated_product_name,brands,ingredients_text,ingredients_text_en,nutriments,nutrition_data_per,quantity,product_quantity,product_quantity_unit,serving_size,image_front_small_url,image_url`);
+  const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=code,product_name,product_name_en,abbreviated_product_name,brands,ingredients_text,ingredients_text_en,allergens_tags,traces_tags,nutriments,nutrition_data_per,quantity,product_quantity,product_quantity_unit,serving_size,image_front_small_url,image_url`);
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Open Food Facts returned ${response.status}.`);
   const data = await response.json();
@@ -904,6 +956,30 @@ function renderLookupProduct(product) {
   info.append(quality);
   title.append(info);
   result.append(title);
+  const selections = Array.isArray(state.profile?.allergies) ? state.profile.allergies : [];
+  if (selections.length) {
+    const assessment = assessAllergens(product, selections);
+    const warning = document.createElement("div");
+    warning.className = "allergy-warning";
+    warning.setAttribute("role", "alert");
+    const heading = document.createElement("strong");
+    heading.textContent = "Allergy warning";
+    warning.append(heading);
+    if (assessment.declared.length) {
+      const line = document.createElement("p");
+      line.textContent = `Declared allergens: ${assessment.declared.join(", ")}.`;
+      warning.append(line);
+    }
+    if (assessment.possible.length) {
+      const line = document.createElement("p");
+      line.textContent = `Possible ingredient or trace match: ${assessment.possible.join(", ")}.`;
+      warning.append(line);
+    }
+    const note = document.createElement("p");
+    note.textContent = "Safety is unknown: product data can be incomplete or outdated. Always check the package and consult a health professional if unsure.";
+    warning.append(note);
+    result.append(warning);
+  }
   const facts = document.createElement("div");
   facts.className = "lookup-macros";
   const amounts = [];
@@ -999,6 +1075,9 @@ async function lookupBarcode(barcode, alternateBarcode = null) {
     } else {
       error.textContent = "We couldn't find complete nutrition for that barcode. You can add the food manually.";
     }
+    if (!activeBarcodeProduct && state.profile?.allergies?.length) {
+      error.textContent += " Allergen safety is unknown; check the package.";
+    }
   } finally {
     submit.disabled = false;
     submit.textContent = "Look up";
@@ -1039,8 +1118,8 @@ async function startCamera() {
       {
         fps: 10,
         qrbox: (width, height) => ({
-          width: Math.min(280, Math.floor(width * 0.88)),
-          height: Math.min(110, Math.floor(height * 0.68)),
+          width: Math.floor(width * 0.9),
+          height: Math.min(180, Math.floor(height * 0.6)),
         }),
         aspectRatio: 1.333333,
         rememberLastUsedCamera: false,
@@ -1058,10 +1137,6 @@ async function startCamera() {
       },
       () => {},
     );
-    const video = byId("camera-reader").querySelector("video");
-    if (video?.videoWidth && video?.videoHeight) {
-      byId("camera-frame").style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
-    }
     if (cameraCancelled || byId("scanner-modal").hidden) {
       await stopCamera();
       return;
@@ -1111,9 +1186,8 @@ byId("scan-button").addEventListener("click", () => {
 });
 
 byId("settings-button").addEventListener("click", () => {
-  const form = byId("goals-form");
-  for (const key of ["calories", ...MACROS]) form.elements[key].value = state.goals[key];
-  byId("theme-toggle").checked = document.documentElement.dataset.theme === "dark";
+  resetGoalsForm();
+  byId("theme-select").value = document.documentElement.dataset.theme;
   selectSettingsTab("goals");
   renderAccountPanel();
   showModal(byId("settings-modal"));
@@ -1133,7 +1207,64 @@ document.querySelectorAll("[data-settings-tab]").forEach((tab) => {
   });
 });
 
-byId("theme-toggle").addEventListener("change", (event) => setTheme(event.currentTarget.checked));
+byId("theme-select").addEventListener("change", (event) => setTheme(event.currentTarget.value));
+
+byId("change-goals").addEventListener("click", () => {
+  byId("goals-fields").disabled = false;
+  byId("change-goals").hidden = true;
+  byId("goals-edit-actions").hidden = false;
+  byId("goals-form").elements.calories.focus();
+});
+byId("cancel-goals").addEventListener("click", resetGoalsForm);
+
+for (const allergen of ALLERGENS) {
+  const label = document.createElement("label");
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.name = "allergies";
+  input.value = allergen.id;
+  label.append(input, document.createTextNode(allergen.label));
+  byId("allergy-options").append(label);
+}
+byId("allergy-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const selections = [...byId("allergy-options").querySelectorAll('input:checked')].map((input) => input.value);
+  state.profile = { ...state.profile, allergies: selections };
+  saveState();
+  showToast("Allergies saved.");
+});
+
+byId("change-weight").addEventListener("click", () => {
+  byId("weight-form").elements.weightKg.value = state.profile.weightKg;
+  byId("weight-error").textContent = "";
+  byId("weight-form").hidden = false;
+  byId("change-weight").hidden = true;
+  byId("weight-form").elements.weightKg.focus();
+});
+byId("cancel-weight").addEventListener("click", () => {
+  byId("weight-form").hidden = true;
+  byId("change-weight").hidden = false;
+});
+byId("weight-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!form.reportValidity()) return;
+  const profile = { ...state.profile, weightKg: Number(form.elements.weightKg.value) };
+  const goals = calculateProfileGoals(profile);
+  if (!goals) {
+    byId("weight-error").textContent = "Unable to calculate goals. Check your profile details.";
+    return;
+  }
+  profile.age = calculateAgeFromBirthDate(profile.birthDate);
+  profile.calculatedAge = profile.age;
+  state.profile = profile;
+  state.goals = goals;
+  saveState();
+  render();
+  resetGoalsForm();
+  renderGoalSetupForm();
+  showToast("Weight and estimated goals updated.");
+});
 
 document.querySelectorAll("[data-close]").forEach((button) => {
   button.addEventListener("click", () => closeModal(button.closest(".modal-backdrop")));
@@ -1198,12 +1329,14 @@ byId("camera-start").addEventListener("click", startCamera);
 byId("goals-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.currentTarget;
+  if (byId("goals-fields").disabled) return;
   if (!form.reportValidity()) return;
   const goals = Object.fromEntries(["calories", ...MACROS].map((key) => [key, Number(form.elements[key].value)]));
   if (Object.values(goals).some((goal) => !Number.isFinite(goal) || goal <= 0)) return;
   state.goals = goals;
   saveState();
   render();
+  resetGoalsForm();
   closeModal(byId("settings-modal"));
   showToast("Daily goals updated.");
 });
@@ -1391,6 +1524,7 @@ byId("goal-setup-form").addEventListener("submit", (event) => {
   const values = Object.fromEntries(new FormData(form));
   const age = calculateAgeFromBirthDate(values.birthDate);
   const profile = {
+    ...state.profile,
     age,
     calculatedAge: age,
     birthDate: values.birthDate,
@@ -1427,7 +1561,7 @@ byId("goal-setup-form").addEventListener("submit", (event) => {
 
 byId("skip-goal-setup").addEventListener("click", () => {
   editingGoalProfile = false;
-  state.profile = { goalSetupSkipped: true };
+  state.profile = { ...state.profile, goalSetupSkipped: true };
   saveState();
   renderGoalSetupForm();
   showToast("You can personalize your goals later.");

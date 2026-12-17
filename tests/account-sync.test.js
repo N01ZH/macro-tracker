@@ -31,6 +31,10 @@ function createAccountApp({ cache, info, guest, remote, get = async () => remote
     document: {
       getElementById: (id) => {
         if (!elements.has(id)) elements.set(id, { hidden: false, textContent: "", classList: { toggle() {} } });
+        if (id === "settings-modal" && !("initialized" in elements.get(id))) {
+          elements.get(id).hidden = true;
+          elements.get(id).initialized = true;
+        }
         return elements.get(id);
       },
     },
@@ -78,6 +82,31 @@ test("refresh pulls another session's food and goals without writing them back",
   assert.equal(vm.runInContext("state.goals.calories", app.context), 1800);
   assert.equal(vm.runInContext("syncInfo.revision", app.context), "second");
   assert.equal(app.writes.length, 0);
+});
+
+test("allergy selections are synced in the profile and refreshed from another device", async () => {
+  let remote = { revision: "first", entries: [], goals: {}, profile: { allergies: ["milk"] } };
+  const app = createAccountApp({ get: async () => remote });
+  await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context);
+  vm.runInContext('state.profile = { ...state.profile, allergies: ["peanuts"] }; saveState(); clearTimeout(cloudSyncTimer)', app.context);
+  await vm.runInContext("queueAccountSync()", app.context);
+  assert.deepEqual(Array.from(app.writes[0][0].profile.allergies), ["peanuts"]);
+  remote = { revision: "other-device", entries: [], goals: {}, profile: { allergies: ["eggs"] } };
+  await vm.runInContext("queueAccountRefresh()", app.context);
+  assert.equal(vm.runInContext("state.profile.allergies[0]", app.context), "eggs");
+});
+
+test("account refresh waits while settings are open to protect unsaved edits", async () => {
+  let remote = { revision: "first", entries: [], goals: { calories: 2000 }, profile: null };
+  const app = createAccountApp({ get: async () => remote });
+  await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context);
+  remote = { revision: "second", entries: [], goals: { calories: 1800 }, profile: null };
+  app.elements.get("settings-modal").hidden = false;
+  await vm.runInContext("queueAccountRefresh()", app.context);
+  assert.equal(vm.runInContext("state.goals.calories", app.context), 2000);
+  app.elements.get("settings-modal").hidden = true;
+  await vm.runInContext("queueAccountRefresh()", app.context);
+  assert.equal(vm.runInContext("state.goals.calories", app.context), 1800);
 });
 
 test("refresh preserves local edits made while account data is loading", async () => {

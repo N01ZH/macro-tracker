@@ -150,6 +150,7 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 .account-message { min-height: 0; margin-bottom: 8px; color: #50715e; font-size: 11px; line-height: 1.45; }
 .account-message.error { color: #b34d40; }
 .account-actions { display: flex; gap: 9px; }
+.account-actions[hidden] { display: none; }
 .account-actions .button { flex: 1; }
 .account-links { justify-content: space-between; margin-top: 8px; }
 .text-button { padding: 2px 0; border: 0; background: transparent; color: var(--green-dark); font-size: 11px; font-weight: 600; text-decoration: underline; }
@@ -159,6 +160,18 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 .signed-in-card span { overflow-wrap: anywhere; color: #68766d; font-size: 11px; }
 .signed-in-card .sync-status { color: #87928a; font-size: 10px; }
 .goal-setup-section { margin-top: 21px; padding-top: 18px; border-top: 1px solid #e9ece7; }
+#goals-fields, .allergy-settings fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.weight-section { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.weight-section strong { display: block; margin-bottom: 6px; font-size: 15px; }
+.weight-section form { margin-top: 10px; }
+.allergy-settings { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.allergy-settings legend { color: var(--ink); font-size: 14px; font-weight: 700; }
+.allergy-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 9px; margin: 12px 0; }
+.allergy-options label { display: flex; align-items: center; gap: 7px; margin: 0; }
+.allergy-options input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--green); }
+.allergy-warning { margin: 12px 0; padding: 12px; border: 2px solid #a93c16; border-radius: 8px; background: #fff1d5; color: #51200e; font-size: 12px; line-height: 1.5; }
+.allergy-warning strong { color: #51200e; }
+.allergy-warning p { margin: 5px 0 0; }
 .goal-profile-summary { margin: 10px 0; color: #66746b; font-size: 11px; line-height: 1.7; }
 .goal-profile-change { margin: 0 0 10px; }
 .goal-setup-heading h3 { margin: 0 0 5px; color: var(--ink); font-size: 14px; }
@@ -219,13 +232,13 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 .legend-carbs, .chart-bar-carbs { --chart-color: #eee3cb; }
 .legend-fat, .chart-bar-fat { --chart-color: #a7a5a0; }
 .chart-scroll { overflow-x: auto; }
-.analytics-chart { display: flex; align-items: flex-end; gap: 8px; width: 100%; min-height: 206px; min-width: max-content; padding: 0 0 4px; }
-.chart-column { display: grid; flex: 1 0 42px; grid-template-rows: 18px 150px 20px; justify-items: center; gap: 4px; }
+.analytics-chart { display: flex; align-items: flex-end; gap: 8px; width: max-content; min-height: 206px; min-width: 100%; padding: 0 0 4px; }
+.chart-column { display: grid; flex: 1 0 68px; grid-template-rows: 18px 150px 20px; justify-items: center; gap: 4px; }
 .chart-value { color: #69766d; font-size: 9px; white-space: nowrap; }
 .chart-plot { position: relative; align-self: stretch; width: 100%; border-bottom: 1px solid #e9ece7; background: linear-gradient(#f9faf8, #fff); }
 .chart-goal-line { position: absolute; right: 0; left: 0; border-top: 1px dashed #d69a4d; }
 .chart-bars { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; gap: 1px; }
-.chart-bar { width: 8px; max-width: 24px; flex: 1; border-radius: 3px 3px 0 0; background: var(--chart-color); }
+.chart-bar { width: 18px; max-width: 32px; flex: 1; border-radius: 3px 3px 0 0; background: var(--chart-color); }
 .chart-label { color: #929b94; font-size: 9px; white-space: nowrap; }
 .chart-empty { align-self: center; width: 100%; margin: 0; color: #929b94; text-align: center; font-size: 12px; }
 .analytics-quality { display: flex; justify-content: space-between; gap: 12px; margin-top: 13px; padding: 15px 17px; color: #69766d; font-size: 11px; }
@@ -409,6 +422,204 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 :root[data-theme] .divider::after { background: var(--line); }
 :root[data-theme] .toast { background: #3a2a19; color: #fff3e0; }
 
+:root[data-theme="gray"] {
+  color-scheme: light;
+  --ink: #303741;
+  --muted: #68717e;
+  --green: #596779;
+  --green-dark: #414e60;
+  --green-pale: #e8ebef;
+  --line: #d9dde3;
+  --paper: #fff;
+  --canvas: #f1f2f4;
+  --protein: #465464;
+  --carbs: #808995;
+  --fat: #75818f;
+}
+:root[data-theme="gray"] body { color: var(--ink); }
+:root[data-theme="gray"] .topbar,
+:root[data-theme="gray"] footer { border-color: var(--line); }
+:root[data-theme="gray"] .brand,
+:root[data-theme="gray"] .food-name strong,
+:root[data-theme="gray"] .food-stat strong,
+:root[data-theme="gray"] .remaining-line strong { color: var(--ink); }
+:root[data-theme="gray"] .brand-light,
+:root[data-theme="gray"] .today-label,
+:root[data-theme="gray"] .welcome-copy,
+:root[data-theme="gray"] .eyebrow,
+:root[data-theme="gray"] .macro-label,
+:root[data-theme="gray"] form label,
+:root[data-theme="gray"] .chart-legend { color: #68717e; }
+:root[data-theme="gray"] footer,
+:root[data-theme="gray"] .calorie-number span,
+:root[data-theme="gray"] .calorie-goal span,
+:root[data-theme="gray"] .remaining-line,
+:root[data-theme="gray"] .macro-label small,
+:root[data-theme="gray"] .macro-foot,
+:root[data-theme="gray"] .macro-foot b,
+:root[data-theme="gray"] .protein-quality-note,
+:root[data-theme="gray"] .food-count,
+:root[data-theme="gray"] .food-name span,
+:root[data-theme="gray"] .food-stat span,
+:root[data-theme="gray"] .privacy-note,
+:root[data-theme="gray"] .empty-state p,
+:root[data-theme="gray"] .metric-select-label,
+:root[data-theme="gray"] .analytics-stat span,
+:root[data-theme="gray"] .chart-empty,
+:root[data-theme="gray"] .lookup-product span,
+:root[data-theme="gray"] .signed-in-card span { color: #68717e; }
+:root[data-theme="gray"] .card,
+:root[data-theme="gray"] .modal,
+:root[data-theme="gray"] .analytics-stat,
+:root[data-theme="gray"] .analytics-quality { border-color: var(--line); background: var(--paper); color: var(--ink); }
+:root[data-theme="gray"] .date-pill,
+:root[data-theme="gray"] .button-secondary,
+:root[data-theme="gray"] .settings-button,
+:root[data-theme="gray"] .settings-tabs,
+:root[data-theme="gray"] .range-tabs,
+:root[data-theme="gray"] .empty-icon,
+:root[data-theme="gray"] .lookup-result,
+:root[data-theme="gray"] .signed-in-card { border-color: #d4d8de; background: #f5f6f7; color: #3d4652; }
+:root[data-theme="gray"] .settings-tab.active,
+:root[data-theme="gray"] .range-tab.active { background: #e3e6ea; color: #344153; }
+:root[data-theme="gray"] .main-tab.active,
+:root[data-theme="gray"] .text-button,
+:root[data-theme="gray"] .camera-symbol,
+:root[data-theme="gray"] .edit-food { color: #465a72; }
+:root[data-theme="gray"] .button-primary,
+:root[data-theme="gray"] .brand-mark { background: #536276; color: #fff; }
+:root[data-theme="gray"] .button-primary:hover { background: #414e60; }
+:root[data-theme="gray"] .button-secondary:hover,
+:root[data-theme="gray"] .close-button:hover,
+:root[data-theme="gray"] .edit-food:hover { background: #e9ebee; }
+:root[data-theme="gray"] .settings-panel select,
+:root[data-theme="gray"] .metric-select-label select,
+:root[data-theme="gray"] form input,
+:root[data-theme="gray"] form textarea { border-color: #c9ced6; background: #fff; color: #303741; }
+:root[data-theme="gray"] form input:focus,
+:root[data-theme="gray"] form textarea:focus,
+:root[data-theme="gray"] .settings-panel select:focus { border-color: #687b94; box-shadow: 0 0 0 3px #dce2ea; }
+:root[data-theme="gray"] .progress-track { background: #e1e4e8; }
+:root[data-theme="gray"] .calorie-track span { background: linear-gradient(90deg, #69788b, #929dab); }
+:root[data-theme="gray"] .macros-icon,
+:root[data-theme="gray"] .calorie-icon { background: #e5e8ec; color: #465a72; }
+:root[data-theme="gray"] .chart-plot { border-color: #d6dae0; background: #f7f8f9; }
+:root[data-theme="gray"] .chart-goal-key span,
+:root[data-theme="gray"] .chart-goal-line { border-color: #788493; }
+:root[data-theme="gray"] .legend-calories,
+:root[data-theme="gray"] .chart-bar-calories { --chart-color: #465464; }
+:root[data-theme="gray"] .legend-protein,
+:root[data-theme="gray"] .chart-bar-protein { --chart-color: #697585; }
+:root[data-theme="gray"] .legend-carbs,
+:root[data-theme="gray"] .chart-bar-carbs { --chart-color: #798492; }
+:root[data-theme="gray"] .legend-fat,
+:root[data-theme="gray"] .chart-bar-fat { --chart-color: #626d7a; }
+:root[data-theme="gray"] .chart-value,
+:root[data-theme="gray"] .chart-label,
+:root[data-theme="gray"] .chart-goal-key { color: #68717e; }
+:root[data-theme="gray"] .divider::before,
+:root[data-theme="gray"] .divider::after { background: var(--line); }
+:root[data-theme="gray"] .toast { background: #3d4857; color: #fff; }
+
+:root[data-theme="girly"] {
+  color-scheme: light;
+  --ink: #39283d;
+  --muted: #765d78;
+  --green: #9c347f;
+  --green-dark: #792761;
+  --green-pale: #f6e5f2;
+  --line: #eed8e9;
+  --paper: #fffaff;
+  --canvas: #fff5fb;
+  --protein: #a93683;
+  --carbs: #7350a8;
+  --fat: #c05276;
+}
+:root[data-theme="girly"] body { color: var(--ink); }
+:root[data-theme="girly"] .topbar,
+:root[data-theme="girly"] footer { border-color: var(--line); }
+:root[data-theme="girly"] .brand,
+:root[data-theme="girly"] .food-name strong,
+:root[data-theme="girly"] .food-stat strong,
+:root[data-theme="girly"] .remaining-line strong { color: var(--ink); }
+:root[data-theme="girly"] .brand-light,
+:root[data-theme="girly"] .today-label,
+:root[data-theme="girly"] .welcome-copy,
+:root[data-theme="girly"] .eyebrow,
+:root[data-theme="girly"] .macro-label,
+:root[data-theme="girly"] form label,
+:root[data-theme="girly"] .chart-legend { color: #765d78; }
+:root[data-theme="girly"] footer,
+:root[data-theme="girly"] .calorie-number span,
+:root[data-theme="girly"] .calorie-goal span,
+:root[data-theme="girly"] .remaining-line,
+:root[data-theme="girly"] .macro-label small,
+:root[data-theme="girly"] .macro-foot,
+:root[data-theme="girly"] .macro-foot b,
+:root[data-theme="girly"] .protein-quality-note,
+:root[data-theme="girly"] .food-count,
+:root[data-theme="girly"] .food-name span,
+:root[data-theme="girly"] .food-stat span,
+:root[data-theme="girly"] .privacy-note,
+:root[data-theme="girly"] .empty-state p,
+:root[data-theme="girly"] .metric-select-label,
+:root[data-theme="girly"] .analytics-stat span,
+:root[data-theme="girly"] .chart-empty,
+:root[data-theme="girly"] .lookup-product span,
+:root[data-theme="girly"] .signed-in-card span { color: #765d78; }
+:root[data-theme="girly"] .card,
+:root[data-theme="girly"] .modal,
+:root[data-theme="girly"] .analytics-stat,
+:root[data-theme="girly"] .analytics-quality { border-color: var(--line); background: var(--paper); color: var(--ink); }
+:root[data-theme="girly"] .date-pill,
+:root[data-theme="girly"] .button-secondary,
+:root[data-theme="girly"] .settings-button,
+:root[data-theme="girly"] .settings-tabs,
+:root[data-theme="girly"] .range-tabs,
+:root[data-theme="girly"] .empty-icon,
+:root[data-theme="girly"] .lookup-result,
+:root[data-theme="girly"] .signed-in-card { border-color: #eddaeb; background: #fff8fd; color: #593c5c; }
+:root[data-theme="girly"] .settings-tab.active,
+:root[data-theme="girly"] .range-tab.active { background: #f3e3f1; color: #70265f; }
+:root[data-theme="girly"] .main-tab.active,
+:root[data-theme="girly"] .text-button,
+:root[data-theme="girly"] .camera-symbol,
+:root[data-theme="girly"] .edit-food { color: #862d73; }
+:root[data-theme="girly"] .button-primary,
+:root[data-theme="girly"] .brand-mark { background: #963478; color: #fff; }
+:root[data-theme="girly"] .button-primary:hover { background: #792761; }
+:root[data-theme="girly"] .button-secondary:hover,
+:root[data-theme="girly"] .close-button:hover,
+:root[data-theme="girly"] .edit-food:hover { background: #f5e8f2; }
+:root[data-theme="girly"] .settings-panel select,
+:root[data-theme="girly"] .metric-select-label select,
+:root[data-theme="girly"] form input,
+:root[data-theme="girly"] form textarea { border-color: #e4cde1; background: #fff; color: #39283d; }
+:root[data-theme="girly"] form input:focus,
+:root[data-theme="girly"] form textarea:focus,
+:root[data-theme="girly"] .settings-panel select:focus { border-color: #b35399; box-shadow: 0 0 0 3px #f4dff0; }
+:root[data-theme="girly"] .progress-track { background: #f1e4ef; }
+:root[data-theme="girly"] .calorie-track span { background: linear-gradient(90deg, #a93683, #c761a2); }
+:root[data-theme="girly"] .macros-icon,
+:root[data-theme="girly"] .calorie-icon { background: #f4e3f0; color: #862d73; }
+:root[data-theme="girly"] .chart-plot { border-color: #eed8e9; background: #fff8fd; }
+:root[data-theme="girly"] .chart-goal-key span,
+:root[data-theme="girly"] .chart-goal-line { border-color: #9a6caf; }
+:root[data-theme="girly"] .legend-calories,
+:root[data-theme="girly"] .chart-bar-calories { --chart-color: #a93683; }
+:root[data-theme="girly"] .legend-protein,
+:root[data-theme="girly"] .chart-bar-protein { --chart-color: #7350a8; }
+:root[data-theme="girly"] .legend-carbs,
+:root[data-theme="girly"] .chart-bar-carbs { --chart-color: #ad4960; }
+:root[data-theme="girly"] .legend-fat,
+:root[data-theme="girly"] .chart-bar-fat { --chart-color: #865792; }
+:root[data-theme="girly"] .chart-value,
+:root[data-theme="girly"] .chart-label,
+:root[data-theme="girly"] .chart-goal-key { color: #765d78; }
+:root[data-theme="girly"] .divider::before,
+:root[data-theme="girly"] .divider::after { background: var(--line); }
+:root[data-theme="girly"] .toast { background: #59304f; color: #fff7fd; }
+
 @media (max-width: 720px) {
   .app-shell { width: min(100% - 36px, 500px); }
   .topbar { height: 68px; }
@@ -441,7 +652,7 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
   .metric-select-label select { flex: 1; }
   .analytics-quality { flex-direction: column; gap: 5px; }
   .chart-card { padding: 15px 12px 12px; }
-  .chart-column { flex-basis: 30px; }
+  .chart-column { flex-basis: 56px; }
   footer { margin-top: 35px; }
 }
 @media (max-width: 390px) {

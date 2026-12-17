@@ -193,7 +193,7 @@
           <div><p class="eyebrow">QUICK ADD</p><h2 id="scanner-modal-title">Scan a barcode</h2></div>
           <button class="icon-button close-button" type="button" data-close aria-label="Close dialog">×</button>
         </div>
-        <p class="scanner-intro">Look up packaged food from Open Food Facts and USDA FoodData Central. Point your camera at the barcode to scan it.</p>
+        <p class="scanner-intro">Look up packaged food from Open Food Facts and USDA FoodData Central. Keep the barcode centered in the guide; if it looks blurry, move the phone slightly farther away.</p>
         <div class="camera-frame" id="camera-frame">
           <div id="camera-reader"></div>
           <div class="camera-placeholder" id="camera-placeholder"><span class="camera-symbol" aria-hidden="true">▤</span><span id="camera-message">Your camera is ready when you are.</span></div>
@@ -224,13 +224,19 @@
         </div>
         <div class="settings-panel" id="settings-panel-goals" role="tabpanel" aria-labelledby="settings-tab-goals" data-settings-panel="goals">
           <form id="goals-form">
+            <fieldset id="goals-fields" disabled>
             <label>Calories (kcal)<input name="calories" type="number" min="500" max="10000" step="50" required></label>
             <div class="form-grid three">
               <label>Protein (g)<input name="protein" type="number" min="1" max="1000" step="1" required></label>
               <label>Carbs (g)<input name="carbs" type="number" min="1" max="1000" step="1" required></label>
               <label>Fat (g)<input name="fat" type="number" min="1" max="1000" step="1" required></label>
             </div>
-            <button class="button button-primary button-wide" type="submit">Save daily goals</button>
+            </fieldset>
+            <button class="button button-secondary button-wide" id="change-goals" type="button">Change daily goals</button>
+            <div class="account-actions" id="goals-edit-actions" hidden>
+              <button class="button button-primary" type="submit">Save daily goals</button>
+              <button class="button button-secondary" id="cancel-goals" type="button">Cancel</button>
+            </div>
           </form>
           <section class="goal-setup-section">
             <div class="goal-setup-heading">
@@ -238,6 +244,19 @@
               <p>Set up an estimate once. Your age is calculated from your birthdate; you can change your details later.</p>
             </div>
             <div class="goal-profile-summary" id="goal-profile-summary" hidden></div>
+            <div id="weight-section" class="weight-section" hidden>
+              <strong>Weight: <span id="current-weight"></span> kg</strong>
+              <button class="text-button" id="change-weight" type="button">Change weight</button>
+              <form id="weight-form" hidden>
+                <label>Weight (kg)<input name="weightKg" type="number" min="30" max="350" step="0.1" required></label>
+                <p class="form-note">Saving recalculates estimated goals and replaces manual targets.</p>
+                <p class="form-error" id="weight-error" role="alert"></p>
+                <div class="account-actions">
+                  <button class="button button-primary" type="submit">Save weight</button>
+                  <button class="button button-secondary" id="cancel-weight" type="button">Cancel</button>
+                </div>
+              </form>
+            </div>
             <button class="text-button goal-profile-change" id="goal-profile-change" type="button" hidden>Change profile details</button>
             <button class="button button-secondary button-wide" id="goal-setup-open" type="button" hidden>Personalize your goals</button>
             <form id="goal-setup-form">
@@ -286,16 +305,25 @@
                 <button class="button button-secondary" id="cancel-goal-profile-edit" type="button" hidden>Cancel</button>
               </div>
             </form>
+            <form id="allergy-form" class="allergy-settings">
+              <fieldset>
+                <legend>Allergies</legend>
+                <p class="form-note">Select common allergens to get scan warnings, including possible traces. Saved on this device and synced to your account when signed in.</p>
+                <div id="allergy-options" class="allergy-options"></div>
+              </fieldset>
+              <button class="button button-secondary" type="submit">Save allergies</button>
+            </form>
           </section>
         </div>
         <div class="settings-panel" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" data-settings-panel="appearance" hidden>
-          <div class="setting-row">
-            <div><strong>Extra dark mode</strong><span>Use deeper black backgrounds across MacroTracker.</span></div>
-            <label class="switch" for="theme-toggle">
-              <input id="theme-toggle" type="checkbox" role="switch" aria-label="Enable extra dark mode">
-              <span class="switch-track" aria-hidden="true"></span>
-            </label>
-          </div>
+          <label>Appearance
+            <select id="theme-select">
+              <option value="light">Black &amp; orange</option>
+              <option value="dark">Extra dark</option>
+              <option value="gray">Gray</option>
+              <option value="girly">Girly Pop</option>
+            </select>
+          </label>
         </div>
         <div class="settings-panel" id="settings-panel-account" role="tabpanel" aria-labelledby="settings-tab-account" data-settings-panel="account" hidden>
           <p class="form-note account-note">Create an account to sync your food log and goals across devices. You can keep using MacroTracker without signing in.</p>
