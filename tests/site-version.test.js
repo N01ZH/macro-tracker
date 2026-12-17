@@ -100,6 +100,18 @@ test("the header dragon is decorative and leaves settings accessible", () => {
   assert.match(header, /<a class="brand"[^>]*aria-label="MacroTracker home"/);
 });
 
+test("Girly Pop artwork includes flowers, needles, and sugar piles", () => {
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const artwork = html.slice(html.indexOf('<div class="girly-pattern'), html.indexOf('<div id="goal-glow"'));
+  const header = html.match(/<header class="topbar">([\s\S]*?)<\/header>/)[1];
+  for (const id of ["art-flower", "art-needle", "art-sugar"]) {
+    assert.match(artwork, new RegExp(`id="${id}"`));
+    assert.match(artwork, new RegExp(`href="#${id}"`));
+    assert.match(header, new RegExp(`href="#${id}"`));
+  }
+  assert.match(header, /class="girly-header-art"[^>]*aria-hidden="true"/);
+});
+
 test("main tabs have introductions and personalization precedes daily goals", () => {
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   for (const id of ["today-panel", "goals-panel", "analytics-panel", "chatgpt-panel"]) {

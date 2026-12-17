@@ -44,8 +44,11 @@ button { cursor: pointer; }
 .header-dragon-tail { position: absolute; width: 60px; height: 60px; color: var(--green); opacity: .7; stroke-width: 1.8; pointer-events: none; }
 .settings-wrap .settings-button { position: relative; }
 .today-label { position: absolute; top: -18px; right: 48px; padding: 2px 3px; color: #69756e; font-size: 13px; font-weight: 600; white-space: nowrap; }
-:root[data-theme="plain"] .header-dragon, :root[data-theme="plain"] .header-dragon-tail { display: none; }
-:root[data-theme="plain"] .today-label { position: static; padding: 0; background: transparent; }
+:root[data-theme="plain"] .header-dragon, :root[data-theme="plain"] .header-dragon-tail,
+:root[data-theme="girly"] .header-dragon, :root[data-theme="girly"] .header-dragon-tail { display: none; }
+:root[data-theme="plain"] .today-label, :root[data-theme="girly"] .today-label { position: static; padding: 0; background: transparent; }
+.girly-header-art { display: none; position: absolute; left: 210px; right: 130px; width: calc(100% - 340px); height: 72px; fill: none; stroke: #cc649f; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; opacity: .6; pointer-events: none; }
+:root[data-theme="girly"] .girly-header-art { display: block; }
 .icon-button { border: 0; display: grid; place-items: center; background: transparent; color: #77827a; }
 .settings-button { width: 38px; height: 38px; border: 1px solid #e5e9e2; border-radius: 50%; }
 .settings-button svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
@@ -54,6 +57,10 @@ button { cursor: pointer; }
 h1, h2, p { margin-top: 0; }
 h1 { margin-bottom: 9px; font: 800 clamp(28px, 4vw, 36px)/1.2 "Segoe UI", Arial, sans-serif; letter-spacing: -1.5px; }
 h1 span { color: var(--green); }
+h1 .welcome-title-default, h1 .welcome-title-girly, h1 .welcome-title-plain { color: inherit; }
+.welcome-title-girly, .welcome-title-plain, :root[data-theme="girly"] .welcome-title-default, :root[data-theme="plain"] .welcome-title-default { display: none; }
+:root[data-theme="girly"] .welcome-title-girly { display: inline; }
+:root[data-theme="plain"] .welcome-title-plain { display: inline; }
 .goal-arm { display: inline-block; width: clamp(64px, 7vw, 90px); vertical-align: middle; line-height: 0; }
 .goal-arm svg { display: block; width: 100%; height: auto; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .goal-arm-under svg { stroke: #e05252; }
@@ -222,7 +229,7 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 .goals-summary span { display: block; margin-bottom: 5px; color: var(--muted); font-size: 13px; }
 .goals-summary strong { margin-right: 4px; font-size: 17px; font-variant-numeric: tabular-nums; }
 .goals-summary small { color: var(--muted); font-size: 13px; }
-.weight-section { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.weight-section { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--green-pale); }
 .weight-section strong { display: block; margin-bottom: 6px; font-size: 15px; }
 .weight-section form { margin-top: 10px; }
 .allergy-settings { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
@@ -649,6 +656,7 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 @media (max-width: 720px) {
   .app-shell { width: min(100% - 36px, 500px); }
   .topbar { height: 68px; }
+  :root[data-theme="girly"] .girly-header-art { display: none; }
   .header-dragon { left: 105px; }
   .header-dragon-head { flex-basis: 110px; width: 110px; height: 46px; }
   .header-dragon-body { height: 46px; }

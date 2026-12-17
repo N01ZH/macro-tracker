@@ -7,15 +7,15 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261217-41">
-    <script src="supabase-config.js?v=20261217-41" defer></script>
-    <script src="username-utils.js?v=20261217-41" defer></script>
-    <script src="supabase-client.js?v=20261217-41" defer></script>
-    <script src="goal-targets.js?v=20261217-41" defer></script>
-    <script src="protein-quality.js?v=20261217-41" defer></script>
-    <script src="food-data-central.js?v=20261217-41" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261217-41" defer></script>
-    <script src="app.js?v=20261217-41" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261217-42">
+    <script src="supabase-config.js?v=20261217-42" defer></script>
+    <script src="username-utils.js?v=20261217-42" defer></script>
+    <script src="supabase-client.js?v=20261217-42" defer></script>
+    <script src="goal-targets.js?v=20261217-42" defer></script>
+    <script src="protein-quality.js?v=20261217-42" defer></script>
+    <script src="food-data-central.js?v=20261217-42" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261217-42" defer></script>
+    <script src="app.js?v=20261217-42" defer></script>
   </head>
   <body>
     <div class="black-pattern theme-art" aria-hidden="true">
@@ -90,6 +90,14 @@
             <circle r="5"/><path d="M-2-2l1-1m4 2h1m-4 4 2 1M-4-10l2 3m10-2-3 3m6 8-4-1M1 12V8m-10 0 3-3"/>
             <path d="M-4-17l2 5m5-5-1 5m11 1-5 4m9 6-6 1m1 9L8 5m-2 9L4 9m-8 4 1-4m-10 0 5-5m-9-5 6 1m0-10 4 4"/>
           </g>
+          <g id="art-needle">
+            <path d="M3 3c-2-2-2-4 0-5 2-1 5 0 7 2l68 3L10 6C7 7 4 6 3 3z"/>
+            <path d="M4 2c1-1 3-1 4 0s-1 2-3 2-2-1-1-2z"/>
+          </g>
+          <g id="art-sugar">
+            <path d="M2 25c7-1 9-5 14-10 4-5 7-5 11 0 4 5 8 9 17 10-10 4-31 4-42 0z"/>
+            <path d="M12 23h1m7-5h1m7 4h1m5 2h1m-15 1h1m4-11h1"/>
+          </g>
           <g id="art-popsicle">
             <path d="M5 34V17a13 13 0 0 1 26 0v17a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM14 38v11a4 4 0 0 0 8 0V38"/>
             <path d="M12 17v12m12-12v12M8 8c5 6 8-3 13 2s7 1 9-1M14 34h1m8-2h1"/>
@@ -111,6 +119,8 @@
           <use href="#art-vine" transform="translate(-2 5)"/>
           <use href="#art-popsicle" transform="translate(101 143) rotate(18) scale(.9)"/>
           <use href="#art-girly-rifle" transform="translate(10 466) rotate(-17) scale(.58)"/>
+          <use href="#art-needle" transform="translate(18 320) rotate(-32) scale(.8)"/>
+          <use href="#art-sugar" transform="translate(96 544) scale(.85)"/>
           <use href="#art-popsicle" transform="translate(102 700) rotate(-20) scale(.7)"/>
         </g>
       </svg>
@@ -123,6 +133,8 @@
               <use href="#art-girly-rifle" transform="translate(30 159) rotate(-14) scale(.58)"/>
               <use href="#art-flower" transform="translate(208 170) scale(.72)"/>
               <use href="#art-popsicle" transform="translate(132 120) rotate(-17) scale(.6)"/>
+              <use href="#art-needle" transform="translate(88 98) rotate(-35) scale(.6)"/>
+              <use href="#art-sugar" transform="translate(226 112) scale(.7)"/>
               <path d="M255 86v10m-5-5h10M129 34v8m-4-4h8"/>
             </g>
           </pattern>
@@ -134,6 +146,8 @@
           <use href="#art-vine" transform="translate(157 25) scale(-.95 .96)"/>
           <use href="#art-girly-rifle" transform="translate(39 128) rotate(12) scale(.65)"/>
           <use href="#art-popsicle" transform="translate(11 395) rotate(-18)"/>
+          <use href="#art-needle" transform="translate(30 288) rotate(35) scale(.75)"/>
+          <use href="#art-sugar" transform="translate(14 558) scale(.9)"/>
           <use href="#art-flower" transform="translate(120 681) scale(.7)"/>
           <use href="#art-girly-rifle" transform="translate(46 824) rotate(-12) scale(.48)"/>
         </g>
@@ -172,6 +186,14 @@
             <path class="dragon-body-detail" d="M63 48c-1 8-5 14-12 18l-7-1 3 5-5 4 8 1 4-4 2 7 6-5v-6c8-4 12-8 15-15M246 49c-1 9-5 14-12 18l-7-1 3 5-5 4 8 1 4-4 2 7 6-5v-6c8-4 12-8 15-15"/>
           </svg>
         </div>
+        <svg class="girly-header-art" viewBox="0 0 500 72" aria-hidden="true" focusable="false">
+          <path d="M14 39c72-28 103 21 171 0s104-23 160 0 89-11 142-4"/>
+          <use href="#art-flower" transform="translate(55 32) scale(.65)"/>
+          <use href="#art-needle" transform="translate(124 50) rotate(-17) scale(.75)"/>
+          <use href="#art-flower" transform="translate(247 28) scale(.8)"/>
+          <use href="#art-sugar" transform="translate(327 27) scale(.8)"/>
+          <use href="#art-flower" transform="translate(444 35) scale(.6)"/>
+        </svg>
         <div class="topbar-right">
           <span class="today-label" id="today-label"></span>
           <span class="settings-wrap">
@@ -191,7 +213,7 @@
         <section class="welcome-row">
           <div>
             <p class="eyebrow">YOUR DAILY CHECK-IN</p>
-            <h1><span>Protein</span>, Guns and Bitches. <span id="goal-arm" class="goal-arm" role="img" aria-label="Daily calorie goal not yet reached">
+            <h1><span>Protein</span><span class="welcome-title-default">, Guns and Bitches!</span><span class="welcome-title-girly">, dicks and tricks!</span><span class="welcome-title-plain"> for you!</span> <span id="goal-arm" class="goal-arm" role="img" aria-label="Daily calorie goal not yet reached">
               <span id="goal-arm-under" class="goal-arm-under"><svg viewBox="0 0 64 54" aria-hidden="true" focusable="false">
                 <path d="M7 39c-2-2-1-5 1-7l2-13-2-4c-2-2-1-4 1-5l4-2 2-4 3 2 3-2 3 3-1 6-5 4-2 16c3 2 4 5 2 7-2 3-8 3-11-1z"/>
                 <path d="M10 19l4 2m-5 5 5 1M9 33l5 2m-3 3 3 1M9 15l4 2m1-8 3 3m1-6 2 4m1-3v5"/>
@@ -200,8 +222,8 @@
                 <path d="M17 33c3-4 4-9 3-14m2 17c5-6 10-10 18-11m-9 22c7 0 13-3 18-7"/>
               </svg></span>
               <span id="goal-arm-met" class="goal-arm-met" hidden><svg viewBox="0 0 64 54" aria-hidden="true" focusable="false">
-                <path d="M7 47c-3-7-3-16 0-23l3-7-2-4c-1-2 0-4 2-5l4-2 4 2 3-2 4 3-1 5-6 4-1 7c5-1 9 1 12 4 3-8 9-12 16-11 10 1 15 9 14 19l-2 10c-12 5-36 6-50 0z"/>
-                <path d="M17 25c-1 5 0 9 3 12m9-8c4 0 8 2 10 6m5-13c5 1 8 4 9 8M9 17l5 2m4-10-4 4m-3 25c3 2 6 3 9 3m22 1c5 0 9-1 13-3"/>
+                <path d="M7 47c-3-7-3-16 0-23l3-6-2-2c-1-1-1-3-1-4l1-5c0-2 2-3 4-2 1-2 3-3 5-1 2-2 4-2 6 0 2-1 4 0 4 2l1 4c2 0 3 2 2 4l-5 5-7 6c5-1 9 1 12 4 3-8 9-12 16-11 10 1 15 9 14 19l-2 10c-12 5-36 6-50 0z"/>
+                <path d="M12 5v5c0 2 2 3 4 2m1-8v6c0 2 2 3 4 2m2-8v6c0 2 2 3 4 2m1-2-5 1c-2 0-3 2-2 3 1 2 3 2 5 1l2-1m-18 4c3 2 7 3 11 2m-4 5c-1 5 0 9 3 12m9-8c4 0 8 2 10 6m5-13c5 1 8 4 9 8m-42 8c3 2 6 3 9 3m22 1c5 0 9-1 13-3"/>
               </svg></span>
             </span></h1>
             <p class="welcome-copy">A little awareness goes a long way. Here's how today is looking.</p>
@@ -288,7 +310,7 @@
               <p>Set up an estimate once. Your age is calculated from your birthdate; you can change your details later.</p>
             </div>
             <div class="goal-profile-summary" id="goal-profile-summary" hidden></div>
-            <button class="text-button goal-profile-change" id="goal-profile-change" type="button" hidden>Change profile details</button>
+            <button class="button button-secondary button-wide goal-profile-change" id="goal-profile-change" type="button" hidden>Change profile details</button>
             <button class="button button-secondary button-wide" id="goal-setup-open" type="button" hidden>Personalize your goals</button>
             <form id="goal-setup-form">
               <div class="form-grid">
@@ -339,7 +361,7 @@
           </section>
           <div id="weight-section" class="weight-section" hidden>
             <strong>Weight: <span id="current-weight"></span> kg</strong>
-            <button class="text-button" id="change-weight" type="button">Change weight</button>
+            <button class="button button-secondary button-wide" id="change-weight" type="button">Change weight</button>
             <form id="weight-form" hidden>
               <label>Weight (kg)<input name="weightKg" type="number" min="30" max="350" step="0.1" required></label>
               <p class="form-note">Saving recalculates estimated goals and replaces manual targets.</p>
@@ -375,7 +397,7 @@
             <div class="allergy-settings">
               <h3>Allergies</h3>
               <div class="allergy-summary" id="allergy-summary"></div>
-              <button class="text-button" id="change-allergies" type="button">Change allergies</button>
+              <button class="button button-secondary button-wide" id="change-allergies" type="button">Change allergies</button>
               <form id="allergy-form" hidden>
                 <fieldset>
                   <legend class="sr-only">Select allergies</legend>
@@ -480,8 +502,8 @@
       <footer>
         <span>For support email at <a href="mailto:idontcare@IamGmail.com">idontcare@IamGmail.com</a> ❤️</span>
         <svg class="footer-bicep" viewBox="0 0 64 54" aria-hidden="true" focusable="false">
-          <path d="M7 47c-3-7-3-16 0-23l3-7-2-4c-1-2 0-4 2-5l4-2 4 2 3-2 4 3-1 5-6 4-1 7c5-1 9 1 12 4 3-8 9-12 16-11 10 1 15 9 14 19l-2 10c-12 5-36 6-50 0z"/>
-          <path d="M17 25c-1 5 0 9 3 12m9-8c4 0 8 2 10 6m5-13c5 1 8 4 9 8M9 17l5 2m4-10-4 4m-3 25c3 2 6 3 9 3m22 1c5 0 9-1 13-3"/>
+          <path d="M7 47c-3-7-3-16 0-23l3-6-2-2c-1-1-1-3-1-4l1-5c0-2 2-3 4-2 1-2 3-3 5-1 2-2 4-2 6 0 2-1 4 0 4 2l1 4c2 0 3 2 2 4l-5 5-7 6c5-1 9 1 12 4 3-8 9-12 16-11 10 1 15 9 14 19l-2 10c-12 5-36 6-50 0z"/>
+          <path d="M12 5v5c0 2 2 3 4 2m1-8v6c0 2 2 3 4 2m2-8v6c0 2 2 3 4 2m1-2-5 1c-2 0-3 2-2 3 1 2 3 2 5 1l2-1m-18 4c3 2 7 3 11 2m-4 5c-1 5 0 9 3 12m9-8c4 0 8 2 10 6m5-13c5 1 8 4 9 8m-42 8c3 2 6 3 9 3m22 1c5 0 9-1 13-3"/>
         </svg>
         <span>MADE FOR YOUR EVERYDAY</span>
       </footer>
