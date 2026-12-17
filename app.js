@@ -689,6 +689,7 @@ function renderAccountPanel() {
   const signedIn = Boolean(currentUser);
   byId("account-signed-out").hidden = signedIn;
   byId("account-signed-in").hidden = !signedIn;
+  byId("account-signed-in-actions").hidden = !signedIn;
   try {
     byId("legacy-recovery").hidden = !legacyRecoveryAllowed() || localStorage.getItem(STORAGE_KEY) === null;
   } catch (error) {
@@ -2009,7 +2010,7 @@ async function stopCamera() {
 
 byId("add-food-button").addEventListener("click", openAddFoodForm);
 
-if (["theme-choices", "theme-light", "theme-girly", "goal-glow", "profile-form", "profile-country",
+if (["theme-choices", "theme-light", "theme-girly", "goal-glow", "account-signed-in-actions", "profile-form", "profile-country",
   "country-summary", "country-suggestions", "change-country", "cancel-country", "goals-summary", "allergy-summary",
   "summary-calories", "summary-protein", "summary-carbs", "summary-fat",
   "change-allergies", "cancel-allergies"].some((id) => !byId(id))) {

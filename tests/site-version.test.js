@@ -73,3 +73,27 @@ test("the HTML supplies mutually exclusive theme controls required by the app", 
   }
   assert.doesNotMatch(html, /Extra dark/);
 });
+
+test("theme artwork has non-interactive, non-repeating decorations on both sides", () => {
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const artwork = html.slice(html.indexOf('<div class="black-pattern'), html.indexOf('<div id="goal-glow"'));
+  for (const theme of ["black", "girly"]) {
+    assert.match(artwork, new RegExp(`<div class="${theme}-pattern theme-art" aria-hidden="true">`));
+  }
+  assert.equal((artwork.match(/class="theme-art-side theme-art-left"/g) || []).length, 2);
+  assert.equal((artwork.match(/class="theme-art-side theme-art-right"/g) || []).length, 2);
+  assert.doesNotMatch(artwork, /<pattern\b/);
+  for (const [, id] of artwork.matchAll(/<use href="#([^"]+)"/g)) {
+    assert.ok(artwork.includes(`id="${id}"`), `Missing artwork definition: ${id}`);
+  }
+});
+
+test("country settings are in Account between the signed-in card and account actions", () => {
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const account = html.indexOf('id="settings-panel-account"');
+  const card = html.indexOf('class="signed-in-card"', account);
+  const country = html.indexOf('class="country-setting"', card);
+  const actions = html.indexOf('id="account-signed-in-actions"', country);
+  assert.ok(account !== -1 && card > account && country > card && actions > country);
+  assert.match(html.slice(card, country), /<\/div>\s*<\/div>\s*<section\s*$/);
+});

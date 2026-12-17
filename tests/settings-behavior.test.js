@@ -171,6 +171,19 @@ test("country is optional, persists in the profile, and preserves other profile 
   assert.equal(vm.runInContext('loadState("macromate.v1.guest").profile.country', app.context), "");
 });
 
+test("signed-in account actions follow sign-in state without hiding guest country settings", () => {
+  const app = createApp();
+  app.context.window.MacroMateSupabase.isConfigured = () => true;
+  vm.runInContext("renderAccountPanel()", app.context);
+  assert.equal(app.get("account-signed-out").hidden, false);
+  assert.equal(app.get("account-signed-in").hidden, true);
+  assert.equal(app.get("account-signed-in-actions").hidden, true);
+  vm.runInContext('currentUser = { id: "user-1" }; renderAccountPanel()', app.context);
+  assert.equal(app.get("account-signed-out").hidden, true);
+  assert.equal(app.get("account-signed-in").hidden, false);
+  assert.equal(app.get("account-signed-in-actions").hidden, false);
+});
+
 test("a failed country save remains editable and does not show success", () => {
   const app = createApp();
   vm.runInContext(`state.profile = { country: "Sweden" }; saveState = () => false;

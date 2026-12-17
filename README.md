@@ -2,7 +2,7 @@
 
 A responsive daily food and macro tracker. Add or edit food manually, look up a packaged product by barcode, review week/month/lifetime nutrition charts, and track estimated protein quality. Guest data stays in the browser; signed-in users can sync food logs and goals with Supabase.
 
-Choose **Black & orange** or **Girly Pop** in Settings for a themed background pattern. The screen glows when today's calorie goal is reached; the glow resets when the total falls below the goal or a new day starts.
+Choose **Black & orange** or **Girly Pop** in Settings for decorative artwork along the sides of the screen. The screen glows when today's calorie goal is reached; the glow resets when the total falls below the goal or a new day starts.
 
 ## Run locally
 
@@ -30,7 +30,7 @@ The workflow in `.github/workflows/pages.yml` deploys the site on every push to 
 
 Guest food entries, goals, allergy selections, and any personalized profile details are kept in local browser storage and are not synced between devices. Signed-in account data, including sensitive allergy selections, is stored in Supabase behind user-specific row-level security and cached locally. Barcode lookups send the barcode to Open Food Facts and, if no match is found there, USDA FoodData Central; allergy selections are not sent to these providers.
 
-In **Settings**, optionally save the country you live in; start typing for suggestions and use **Change country** to edit it later. It is stored with your profile and synced when signed in. Name search currently remains limited to Sweden regardless of this setting.
+In **Settings → Account**, optionally save the country you live in; start typing for suggestions and use **Change country** to edit it later. It is stored with your profile and synced when signed in. Name search currently remains limited to Sweden regardless of this setting.
 
 In **Add a food**, enter a name and choose **Find product by name**. Select the matching product to fill its nutrition and, when available, a small package or serving of up to 500 g/ml. Barcode lookups use the same small-package limit. Larger packages and unknown sizes default to 100 g/ml, and amounts remain editable. A volume used with per-100 g nutrition is an approximation of 1 g/ml. Product information may be incorrect or incomplete, so check the label, especially drained weights and allergens.
 
