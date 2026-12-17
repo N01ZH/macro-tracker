@@ -7,6 +7,7 @@
   let callbackError = "";
   let refreshPromise = null;
   let sessionGeneration = 0;
+  let compactStorageEnabled = false;
 
   function isConfigured() {
     return Boolean(config.url && config.anonKey);
@@ -223,6 +224,28 @@
   }
 
   async function getUserData(userId) {
+    const compactResponse = await apiRequest("/rest/v1/rpc/macromate_read_storage_v2", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    if (compactResponse.ok) {
+      const rows = await responseData(compactResponse);
+      if (!Array.isArray(rows) || rows.length > 1 || (rows.length === 1 && rows[0].user_id !== userId)) {
+        throw new Error("Unexpected account data returned by Supabase.");
+      }
+      compactStorageEnabled = true;
+      return rows[0] || null;
+    }
+    const failure = await compactResponse.text();
+    let missingFunction = false;
+    try {
+      missingFunction = compactResponse.status === 404 && JSON.parse(failure).code === "PGRST202";
+    } catch {
+      // Only a known missing-function response permits the legacy fallback.
+    }
+    if (!missingFunction) throw new Error(`Could not read account data (${compactResponse.status}): ${failure}`);
+    compactStorageEnabled = false;
     const query = new URLSearchParams({
       select: "user_id,goals,entries,profile,revision,updated_at",
       user_id: `eq.${userId}`,
@@ -234,6 +257,25 @@
   }
 
   async function saveUserData(data, expectedRevision) {
+    if (compactStorageEnabled) {
+      const response = await apiRequest("/rest/v1/rpc/macromate_write_storage_v2", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          p_goals: data.goals,
+          p_entries: data.entries,
+          p_profile: data.profile,
+          p_revision: data.revision,
+          p_updated_at: data.updated_at,
+          p_expected_revision: expectedRevision || null,
+        }),
+      });
+      const rows = await responseData(response);
+      if (!Array.isArray(rows) || rows.length !== 1 || rows[0].revision !== data.revision) {
+        throw new Error("Sync conflict: account data changed on another device.");
+      }
+      return;
+    }
     const query = new URLSearchParams({ select: "revision" });
     if (expectedRevision) {
       query.set("user_id", `eq.${data.user_id}`);
@@ -321,5 +363,6 @@
     signOut,
     getUserData,
     saveUserData,
+    compactStorageEnabled: () => compactStorageEnabled,
   });
 })(window);

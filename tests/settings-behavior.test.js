@@ -158,8 +158,8 @@ test("country is optional, persists in the profile, and preserves other profile 
   assert.equal(app.get("country-summary").textContent, "Sweden");
   assert.equal(app.get("profile-form").hidden, true);
   assert.equal(app.get("change-country").textContent, "Change country");
-  assert.equal(vm.runInContext('loadState("macromate.v1.guest").profile.country', app.context), "Sweden");
-  assert.equal(vm.runInContext('loadState("macromate.v1.guest").profile.allergies[0]', app.context), "milk");
+  assert.equal(vm.runInContext('loadState("macromate.v2.guest").profile.country', app.context), "Sweden");
+  assert.equal(vm.runInContext('loadState("macromate.v2.guest").profile.allergies[0]', app.context), "milk");
   assert.equal(app.context.messages[0], "Country saved.");
   trigger(app.get("change-country"), "click");
   assert.equal(app.get("country-suggestions").children.length, count);
@@ -170,7 +170,7 @@ test("country is optional, persists in the profile, and preserves other profile 
   trigger(app.get("change-country"), "click");
   app.get("profile-country").value = "";
   trigger(app.get("profile-form"), "submit");
-  assert.equal(vm.runInContext('loadState("macromate.v1.guest").profile.country', app.context), "");
+  assert.equal(vm.runInContext('loadState("macromate.v2.guest").profile.country', app.context), "");
 });
 
 test("signed-in account actions follow sign-in state without hiding guest country settings", () => {

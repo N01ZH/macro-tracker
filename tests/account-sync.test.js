@@ -6,15 +6,19 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-function createAccountApp({ cache, info, guest, legacy, session, remote, get = async () => remote, save = async () => {} }) {
+function createAccountApp({ cache, info, guest, legacy, previousGuest, previousCache, previousInfo, storedValues, failWriteKey, session, remote, compact = false, get = async () => remote, save = async () => {} }) {
   const today = new Date();
   const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
   const stored = new Map();
-  if (guest) stored.set("macromate.v1.guest", JSON.stringify(guest));
+  if (guest) stored.set("macromate.v2.guest", JSON.stringify(guest));
   if (legacy) stored.set("macromate.v1", JSON.stringify(legacy));
-  const key = "macromate.v1.account.user-1";
+  if (previousGuest) stored.set("macromate.v1.guest", JSON.stringify(previousGuest));
+  if (previousCache) stored.set("macromate.v1.account.user-1", JSON.stringify(previousCache));
+  if (previousInfo) stored.set("macromate.v1.account.user-1.sync", JSON.stringify(previousInfo));
+  const key = "macromate.v2.account.user-1";
   if (cache) stored.set(key, JSON.stringify({ ...cache, date }));
   if (info) stored.set(`${key}.sync`, JSON.stringify(info));
+  for (const [name, value] of Object.entries(storedValues || {})) stored.set(name, value);
   const elements = new Map();
   const writes = [];
   const sandbox = {
@@ -23,11 +27,15 @@ function createAccountApp({ cache, info, guest, legacy, session, remote, get = a
         peekSession: () => session || null,
         getUserData: get,
         saveUserData: async (...args) => { writes.push(args); await save(...args); },
+        compactStorageEnabled: () => compact,
       },
     },
     localStorage: {
-      getItem: (name) => stored.get(name) || null,
-      setItem: (name, value) => stored.set(name, String(value)),
+      getItem: (name) => stored.has(name) ? stored.get(name) : null,
+      setItem: (name, value) => {
+        if (name === failWriteKey) throw new Error("storage full");
+        stored.set(name, String(value));
+      },
     },
     document: {
       getElementById: (id) => {
@@ -55,9 +63,141 @@ function createAccountApp({ cache, info, guest, legacy, session, remote, get = a
     renderAccountPanel = () => {};
     renderGoalSetupForm = () => {};
     selectSettingsTab = () => {};
+    showToast = () => {};
   `, context);
   return { context, date, writes, stored, elements };
 }
+
+test("migrates a previous guest cache without changing its original backup", () => {
+  const date = new Date().toISOString().slice(0, 10);
+  const food = { date, barcode: "1234567890123", amount: 100, name: "Example food",
+    ingredients: "Ingredients and other details preserved for every food entry",
+    calories: 100, protein: 10, carbs: 20, fat: 2 };
+  const previousGuest = { entries: Array.from({ length: 40 }, (_, i) => ({ ...food, id: `food-${i}` })), goals: { calories: 2400 } };
+  const app = createAccountApp({ previousGuest });
+  assert.equal(app.stored.get("macromate.v1.guest"), JSON.stringify(previousGuest));
+  const stored = JSON.parse(app.stored.get("macromate.v2.guest"));
+  assert.equal(stored.entries.format, "macromate-food-cache-1");
+  assert.equal(vm.runInContext("state.entries.length", app.context), 40);
+  assert.deepEqual(JSON.parse(vm.runInContext("serializedState()", app.context)).entries, previousGuest.entries);
+});
+
+test("migrates pending account sync metadata and preserves offline changes", async () => {
+  const date = new Date().toISOString().slice(0, 10);
+  const previousCache = { entries: [{ id: "local", date, name: "Offline food" }], goals: { calories: 2300 } };
+  const previousInfo = { revision: "old", dirty: true, importedGuestIds: [], pendingGuestIds: [] };
+  const app = createAccountApp({ previousCache, previousInfo, session: { user: { id: "user-1" } },
+    get: async () => { throw new Error("offline"); } });
+  assert.equal(await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context), false);
+  assert.equal(vm.runInContext("state.entries[0].name", app.context), "Offline food");
+  assert.equal(JSON.parse(app.stored.get("macromate.v2.account.user-1.sync")).dirty, true);
+  assert.equal(app.stored.get("macromate.v1.account.user-1"), JSON.stringify(previousCache));
+});
+
+test("a full device keeps previous entries visible and blocks writes during migration", () => {
+  const date = new Date().toISOString().slice(0, 10);
+  const previousGuest = { entries: [{ id: "food", date, name: "Food" }] };
+  const app = createAccountApp({ previousGuest, failWriteKey: "macromate.v2.guest" });
+  assert.equal(vm.runInContext("state.entries[0].name", app.context), "Food");
+  assert.equal(vm.runInContext("saveState()", app.context), false);
+  assert.equal(app.stored.get("macromate.v1.guest"), JSON.stringify(previousGuest));
+  assert.equal(app.stored.has("macromate.v2.guest"), false);
+});
+
+test("an empty or malformed cache is not replaced with an empty log", () => {
+  const app = createAccountApp({ storedValues: { "macromate.v2.guest": "" } });
+  assert.equal(vm.runInContext("saveState()", app.context), false);
+  assert.equal(app.stored.get("macromate.v2.guest"), "");
+});
+
+test("a stale guest tab cannot overwrite another tab while saving or signing in", async () => {
+  const date = new Date().toISOString().slice(0, 10);
+  const app = createAccountApp({ guest: { entries: [{ id: "original", date }] } });
+  const otherTab = JSON.stringify({ entries: [{ id: "other-tab", date }] });
+  app.stored.set("macromate.v2.guest", otherTab);
+  vm.runInContext('state.entries.push({ id: "unsaved", date: state.date })', app.context);
+  assert.equal(vm.runInContext("saveState()", app.context), false);
+  assert.match(app.elements.get("storage-error").textContent, /another tab/i);
+  await assert.rejects(vm.runInContext('activateAccount({ id: "user-1" }, { guestData: JSON.parse(serializedState()) })', app.context), /another tab/i);
+  assert.equal(app.stored.get("macromate.v2.guest"), otherTab);
+  assert.equal(app.writes.length, 0);
+});
+
+test("a stale account tab preserves another tab's unsynced device changes", async () => {
+  const date = new Date().toISOString().slice(0, 10);
+  const original = { entries: [{ id: "original", date }], goals: {}, profile: null };
+  const info = { revision: "same", dirty: false, importedGuestIds: [], pendingGuestIds: [] };
+  const app = createAccountApp({ cache: original, info, session: { user: { id: "user-1" } },
+    remote: { ...original, revision: "same" } });
+  assert.equal(await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context), true);
+  const otherTab = JSON.stringify({ ...original, entries: [{ id: "other-tab", date }] });
+  const otherSync = JSON.stringify({ ...info, dirty: true });
+  app.stored.set("macromate.v2.account.user-1", otherTab);
+  app.stored.set("macromate.v2.account.user-1.sync", otherSync);
+  vm.runInContext('state.entries.push({ id: "unsaved", date: state.date })', app.context);
+  assert.equal(vm.runInContext("saveState()", app.context), false);
+  assert.match(app.elements.get("storage-error").textContent, /another tab/i);
+  assert.equal(app.stored.get("macromate.v2.account.user-1"), otherTab);
+  assert.equal(app.stored.get("macromate.v2.account.user-1.sync"), otherSync);
+  await assert.rejects(vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context), /unsaved device changes/i);
+  assert.equal(vm.runInContext('state.entries.some((entry) => entry.id === "unsaved")', app.context), true);
+  assert.equal(app.writes.length, 0);
+});
+
+test("account activation cannot overwrite a tab changed while its cloud request is pending", async () => {
+  const date = new Date().toISOString().slice(0, 10);
+  let release;
+  const app = createAccountApp({ cache: { entries: [{ id: "before", date }] },
+    get: () => new Promise((resolve) => { release = resolve; }) });
+  const pending = vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context);
+  await new Promise((resolve) => setImmediate(resolve));
+  const otherTab = JSON.stringify({ entries: [{ id: "other-tab", date }] });
+  app.stored.set("macromate.v2.account.user-1", otherTab);
+  release({ entries: [], goals: {}, revision: "remote" });
+  await assert.rejects(pending, /another tab/i);
+  assert.equal(app.stored.get("macromate.v2.account.user-1"), otherTab);
+  assert.equal(app.writes.length, 0);
+});
+
+test("an unreadable compact cache cannot be overwritten or sent to the cloud", async () => {
+  const raw = JSON.stringify({ entries: { format: "future-cache", products: [], records: [] } });
+  const app = createAccountApp({ storedValues: { "macromate.v2.account.user-1": raw },
+    session: { user: { id: "user-1" } }, remote: { entries: [], revision: "remote" } });
+  assert.equal(vm.runInContext("saveState()", app.context), false);
+  await assert.rejects(vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context), /could not be read/i);
+  assert.equal(app.stored.get("macromate.v2.account.user-1"), raw);
+  assert.equal(app.writes.length, 0);
+});
+
+test("entry conflicts ignore object property order but not value changes", () => {
+  const app = createAccountApp({});
+  assert.equal(vm.runInContext('hasEntryConflicts([{ id:"x", name:"food", nutrition:{ fat:2, protein:3 } }], [{ nutrition:{ protein:3, fat:2 }, name:"food", id:"x" }])', app.context), false);
+  assert.equal(vm.runInContext('hasEntryConflicts([{ id:"x", nutrition:{ fat:2 } }], [{ id:"x", nutrition:{ fat:3 } }])', app.context), true);
+});
+
+test("guarded cloud migration compacts existing entries without changing their values", async () => {
+  const date = new Date().toISOString().slice(0, 10);
+  const entries = Array.from({ length: 30 }, (_, i) => ({
+    id: `cloud-${i}`, date, barcode: "1234567890123", amount: 100,
+    name: "Example food with a reasonably descriptive name",
+    ingredients: "Ingredients and other details preserved for every food entry",
+    calories: 100.00000000000001, protein: 10, carbs: 20, fat: 2,
+  }));
+  const app = createAccountApp({ compact: true, remote: { entries, revision: "old", goals: {}, profile: null } });
+  assert.equal(await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context), true);
+  assert.equal(app.writes.length, 1);
+  assert.equal(app.writes[0][0].entries.format, "macromate-food-cache-1");
+  app.context.packed = app.writes[0][0].entries;
+  assert.deepEqual(JSON.parse(vm.runInContext("JSON.stringify(expandFoodEntries(packed))", app.context)), entries);
+  assert.equal(app.writes[0][1], "old");
+});
+
+test("damaged cloud cache pauses account sync instead of replacing it", async () => {
+  const remote = { entries: { format: "future-cache", products: [], records: [] }, revision: "remote", goals: {} };
+  const app = createAccountApp({ compact: true, remote });
+  assert.equal(await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context), false);
+  assert.equal(app.writes.length, 0);
+});
 
 test("an account session never initializes from the shared legacy cache", () => {
   const app = createAccountApp({
@@ -65,7 +205,7 @@ test("an account session never initializes from the shared legacy cache", () => 
     session: { user: { id: "user-1" } },
   });
   assert.equal(vm.runInContext("state.entries.length", app.context), 0);
-  assert.equal(vm.runInContext("activeStorageKey", app.context), "macromate.v1.account.user-1");
+  assert.equal(vm.runInContext("activeStorageKey", app.context), "macromate.v2.account.user-1");
   vm.runInContext("persistActiveState()", app.context);
   assert.equal(JSON.parse(app.stored.get("macromate.v1")).entries[0].id, "other-account");
 });
@@ -76,7 +216,7 @@ test("guest initialization leaves untrusted legacy data untouched and does not i
     legacy,
     remote: { revision: "first", entries: [], goals: {}, profile: null },
   });
-  assert.equal(vm.runInContext("activeStorageKey", app.context), "macromate.v1.guest");
+  assert.equal(vm.runInContext("activeStorageKey", app.context), "macromate.v2.guest");
   assert.equal(vm.runInContext("state.entries.length", app.context), 0);
   vm.runInContext('state.entries.push({ id: "new-guest", date: state.date }); saveState()', app.context);
   assert.deepEqual(JSON.parse(app.stored.get("macromate.v1")), legacy);
@@ -128,16 +268,16 @@ test("legacy recovery previews before restoring guest history without overwritin
   vm.runInContext("reviewLegacyRecovery()", app.context);
   assert.equal(app.elements.get("legacy-review").hidden, false);
   assert.match(app.elements.get("legacy-preview").textContent, /3 old food entries.*1 matching/);
-  assert.deepEqual(JSON.parse(app.stored.get("macromate.v1.guest")), guest);
+  assert.deepEqual(JSON.parse(app.stored.get("macromate.v2.guest")), guest);
   vm.runInContext("restoreLegacyRecovery()", app.context);
-  let saved = JSON.parse(app.stored.get("macromate.v1.guest"));
+  let saved = JSON.parse(app.stored.get("macromate.v2.guest"));
   assert.deepEqual(saved.entries.map((entry) => entry.id).sort(), ["old", "shared", "today"]);
   assert.equal(saved.entries.find((entry) => entry.id === "shared").name, "Current");
   assert.equal(saved.goals.calories, 2500);
   assert.deepEqual(saved.profile.allergies, ["milk"]);
   assert.equal(app.stored.get("macromate.v1"), original);
   vm.runInContext("reviewLegacyRecovery(); restoreLegacyRecovery()", app.context);
-  saved = JSON.parse(app.stored.get("macromate.v1.guest"));
+  saved = JSON.parse(app.stored.get("macromate.v2.guest"));
   assert.equal(saved.entries.length, 3);
   assert.match(app.elements.get("legacy-recovery-message").textContent, /Restored 0 food entries/);
 });
@@ -150,7 +290,7 @@ test("legacy recovery replaces guest settings only when selected", () => {
   vm.runInContext("reviewLegacyRecovery()", app.context);
   app.elements.get("legacy-restore-profile").checked = true;
   vm.runInContext("restoreLegacyRecovery()", app.context);
-  const saved = JSON.parse(app.stored.get("macromate.v1.guest"));
+  const saved = JSON.parse(app.stored.get("macromate.v2.guest"));
   assert.equal(saved.goals.calories, 1800);
   assert.deepEqual(saved.profile.allergies, ["peanuts"]);
 });
@@ -159,7 +299,7 @@ test("legacy recovery is unavailable to signed-in and pending sessions", () => {
   for (const session of [{ user: { id: "user-1" } }, { access_token: "pending" }]) {
     const app = createAccountApp({ legacy: { entries: [] }, session });
     vm.runInContext("reviewLegacyRecovery(); restoreLegacyRecovery()", app.context);
-    assert.equal(app.stored.has("macromate.v1.guest"), false);
+    assert.equal(app.stored.has("macromate.v2.guest"), false);
     assert.match(app.elements.get("legacy-recovery-message").textContent, /guest mode/i);
   }
 });
@@ -181,12 +321,12 @@ test("legacy recovery rejects malformed and conflicting records without modifyin
     assert.equal(app.elements.get("legacy-review").hidden, true);
     assert.match(app.elements.get("legacy-recovery-message").textContent, /unchanged|not been changed/i);
     assert.equal(app.stored.get("macromate.v1"), raw);
-    assert.equal(app.stored.has("macromate.v1.guest"), false);
+    assert.equal(app.stored.has("macromate.v2.guest"), false);
   }
 });
 
 test("legacy recovery refuses stale previews and changed guest data", () => {
-  for (const key of ["macromate.v1", "macromate.v1.guest"]) {
+  for (const key of ["macromate.v1", "macromate.v2.guest"]) {
     const app = createAccountApp({ legacy: { entries: [] } });
     vm.runInContext("reviewLegacyRecovery()", app.context);
     app.stored.set(key, JSON.stringify({ entries: [{ id: "changed", name: "Changed", date: "2000-01-01" }] }));
@@ -194,7 +334,7 @@ test("legacy recovery refuses stale previews and changed guest data", () => {
     assert.match(app.elements.get("legacy-recovery-message").textContent, /changed since the preview/i);
   }
   const app = createAccountApp({ legacy: { entries: [] } });
-  app.stored.set("macromate.v1.guest", JSON.stringify({ entries: [{ id: "other-tab", name: "Food", date: "2000-01-01" }] }));
+  app.stored.set("macromate.v2.guest", JSON.stringify({ entries: [{ id: "other-tab", name: "Food", date: "2000-01-01" }] }));
   vm.runInContext("reviewLegacyRecovery()", app.context);
   assert.match(app.elements.get("legacy-recovery-message").textContent, /changed in another tab/i);
 });
@@ -209,7 +349,7 @@ test("legacy recovery rolls back in-memory changes if device storage fails", () 
   assert.equal(vm.runInContext("localPastEntries.length", app.context), 0);
   assert.equal(vm.runInContext("state.goals.calories", app.context), 2000);
   assert.deepEqual(JSON.parse(app.stored.get("macromate.v1")), legacy);
-  assert.equal(app.stored.has("macromate.v1.guest"), false);
+  assert.equal(app.stored.has("macromate.v2.guest"), false);
   assert.match(app.elements.get("legacy-recovery-message").textContent, /couldn't save/i);
 });
 
@@ -232,10 +372,10 @@ for (const hasGuest of [false, true]) {
     vm.runInContext(source.slice(start, end), app.context);
 
     await button.click();
-    assert.equal(vm.runInContext("activeStorageKey", app.context), "macromate.v1.guest");
+    assert.equal(vm.runInContext("activeStorageKey", app.context), "macromate.v2.guest");
     assert.deepEqual(Array.from(vm.runInContext("state.entries.map((entry) => entry.id)", app.context)), hasGuest ? ["guest"] : []);
     assert.deepEqual(JSON.parse(app.stored.get("macromate.v1")), legacy);
-    assert.equal(JSON.parse(app.stored.get("macromate.v1.account.user-1")).entries[0].id, "account");
+    assert.equal(JSON.parse(app.stored.get("macromate.v2.account.user-1")).entries[0].id, "account");
   });
 }
 
@@ -374,7 +514,7 @@ test("barcode allergen metadata survives logging, editing, local storage and syn
     state.entries[0] = updateFoodEntry(state.entries[0], { name: "Food", brand: "", ingredients: "soy",
       proteinQualityOverride: "auto", calories: 1, protein: 1, carbs: 1, fat: 1 }, 200);
     saveState(); clearTimeout(cloudSyncTimer);`, app.context);
-  const local = JSON.parse(app.stored.get("macromate.v1.account.user-1")).entries[0];
+  const local = JSON.parse(app.stored.get("macromate.v2.account.user-1")).entries[0];
   assert.deepEqual(local.allergenTags, ["en:milk"]);
   assert.deepEqual(local.traceTags, ["en:peanuts"]);
   await vm.runInContext("queueAccountSync()", app.context);
@@ -451,10 +591,10 @@ test("refresh does not overwrite another tab's pending local changes", async () 
   let reads = 0;
   const app = createAccountApp({ get: async () => { reads++; return { revision: "first", entries: [], goals: {}, profile: null }; } });
   await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context);
-  app.stored.set("macromate.v1.account.user-1.sync", JSON.stringify({ revision: "first", dirty: true }));
-  await vm.runInContext("queueAccountRefresh()", app.context);
+  app.stored.set("macromate.v2.account.user-1.sync", JSON.stringify({ revision: "first", dirty: true }));
+  await assert.rejects(vm.runInContext("queueAccountRefresh()", app.context), /another tab/i);
   assert.equal(reads, 1);
-  assert.equal(JSON.parse(app.stored.get("macromate.v1.account.user-1.sync")).dirty, true);
+  assert.equal(JSON.parse(app.stored.get("macromate.v2.account.user-1.sync")).dirty, true);
 });
 
 test("refresh preserves local data if the remote account row disappears", async () => {
@@ -581,7 +721,7 @@ test("keeps guest entries for retry after an initial offline sign-in", async () 
   online = true;
   assert.equal(await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context), true);
   assert.equal(app.writes[0][0].entries[0].id, "guest");
-  assert.deepEqual(JSON.parse(app.stored.get("macromate.v1.account.user-1.sync")).importedGuestIds, ["guest"]);
+  assert.deepEqual(JSON.parse(app.stored.get("macromate.v2.account.user-1.sync")).importedGuestIds, ["guest"]);
 });
 
 test("imports guest history without deleting it from guest storage", async () => {
@@ -590,7 +730,7 @@ test("imports guest history without deleting it from guest storage", async () =>
   vm.runInContext('state.entries = [{ id: "guest-today", date: state.date }]', app.context);
   assert.equal(await vm.runInContext('activateAccount({ id: "user-1" }, { guestData: JSON.parse(serializedState()) })', app.context), true);
   assert.deepEqual(Array.from(app.writes[0][0].entries, (entry) => entry.id), ["guest-old", "guest-today"]);
-  assert.deepEqual(JSON.parse(app.stored.get("macromate.v1.guest")).entries.map((entry) => entry.id), ["guest-old", "guest-today"]);
+  assert.deepEqual(JSON.parse(app.stored.get("macromate.v2.guest")).entries.map((entry) => entry.id), ["guest-old", "guest-today"]);
 });
 
 test("retains guest history on offline activation with an existing account cache", async () => {
@@ -610,7 +750,7 @@ test("retains guest history on offline activation with an existing account cache
   online = true;
   assert.equal(await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context), true);
   assert.deepEqual(Array.from(app.writes[0][0].entries, (entry) => entry.id), ["account-old", "guest-old", "guest-today"]);
-  assert.deepEqual(JSON.parse(app.stored.get("macromate.v1.guest")).entries.map((entry) => entry.id), ["guest-old", "guest-today"]);
+  assert.deepEqual(JSON.parse(app.stored.get("macromate.v2.guest")).entries.map((entry) => entry.id), ["guest-old", "guest-today"]);
 });
 
 test("rolls over at midnight before adding food and retains the previous day", () => {
@@ -627,7 +767,7 @@ test("rolls over at midnight before adding food and retains the previous day", (
   vm.runInContext('addEntry({ name: "Breakfast", calories: 100, protein: 1, carbs: 2, fat: 3 }, 100)', app.context);
   assert.equal(vm.runInContext("state.date", app.context), "2026-02-02");
   assert.equal(vm.runInContext("state.entries[0].date", app.context), "2026-02-02");
-  const saved = JSON.parse(app.stored.get("macromate.v1.guest"));
+  const saved = JSON.parse(app.stored.get("macromate.v2.guest"));
   assert.deepEqual(saved.entries.map((entry) => [entry.id, entry.date]), [
     ["yesterday", "2026-02-01"],
     ["new-revision", "2026-02-02"],

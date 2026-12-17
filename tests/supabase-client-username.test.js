@@ -175,6 +175,40 @@ test("conditionally updates account data using its last known revision", async (
   assert.equal(url.searchParams.get("revision"), "eq.old-revision");
 });
 
+test("uses the guarded compact storage RPC after capability detection", async () => {
+  const { client, requests, stored } = createClient(async (url) => {
+    if (String(url).includes("read_storage_v2")) return Response.json([{ user_id: "user-1", entries: [], revision: "old" }]);
+    return Response.json([{ revision: "new" }]);
+  });
+  stored.set("macromate.supabase.session", JSON.stringify({ access_token: "access", expires_at: Math.floor(Date.now() / 1000) + 3600 }));
+  await client.getUserData("user-1");
+  assert.equal(client.compactStorageEnabled(), true);
+  const entries = { format: "macromate-food-cache-1", products: [], records: [] };
+  await client.saveUserData({ user_id: "user-1", entries, goals: {}, profile: null, revision: "new", updated_at: "2026-01-01" }, "old");
+  assert.match(requests[1][0], /rpc\/macromate_write_storage_v2$/);
+  assert.deepEqual(JSON.parse(requests[1][1].body).p_entries, entries);
+  assert.equal(JSON.parse(requests[1][1].body).p_expected_revision, "old");
+});
+
+test("only a missing RPC permits fallback to legacy account storage", async () => {
+  const { client, requests, stored } = createClient(async (url) => String(url).includes("/rpc/")
+    ? Response.json({ code: "PGRST202" }, { status: 404 }) : Response.json([{ user_id: "user-1", entries: [] }]));
+  stored.set("macromate.supabase.session", JSON.stringify({ access_token: "access", expires_at: Math.floor(Date.now() / 1000) + 3600 }));
+  assert.equal((await client.getUserData("user-1")).user_id, "user-1");
+  assert.equal(client.compactStorageEnabled(), false);
+  assert.equal(requests.length, 2);
+
+  const denied = createClient(async () => Response.json({ code: "42501" }, { status: 403 }), { stored });
+  await assert.rejects(denied.client.getUserData("user-1"), /Could not read account data/);
+  assert.equal(denied.requests.length, 1);
+});
+
+test("rejects unexpected account rows from the compact endpoint", async () => {
+  const { client, stored } = createClient(async () => Response.json([{ user_id: "another-user", entries: [] }]));
+  stored.set("macromate.supabase.session", JSON.stringify({ access_token: "access", expires_at: Math.floor(Date.now() / 1000) + 3600 }));
+  await assert.rejects(client.getUserData("user-1"), /Unexpected account data/);
+});
+
 test("refuses to overwrite account data after another device changes it", async () => {
   const { client, stored } = createClient(async () => Response.json([]));
   stored.set("macromate.supabase.session", JSON.stringify({

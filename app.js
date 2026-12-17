@@ -1,8 +1,8 @@
 "use strict";
 
 const STORAGE_KEY = "macromate.v1";
-const GUEST_STORAGE_KEY = "macromate.v1.guest";
-const ACCOUNT_STORAGE_PREFIX = "macromate.v1.account.";
+const GUEST_STORAGE_KEY = "macromate.v2.guest";
+const ACCOUNT_STORAGE_PREFIX = "macromate.v2.account.";
 const THEME_STORAGE_KEY = "macromate.theme";
 const SUPABASE_SESSION_STORAGE_KEY = "macromate.supabase.session";
 const DEFAULT_GOALS = { calories: 2000, protein: 150, carbs: 220, fat: 65 };
@@ -45,6 +45,82 @@ const ANALYTICS_METRICS = {
   carbs: { label: "Carbohydrates", unit: "g" },
   fat: { label: "Fat", unit: "g" },
 };
+
+function compactFoodEntries(entries) {
+  if (!Array.isArray(entries)) throw new Error("Food entries must be an array.");
+  const products = [];
+  const productIndexes = new Map();
+  const records = entries.map((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)
+      || typeof entry.id !== "string" || typeof entry.date !== "string"
+      || typeof entry.barcode !== "string" || !/^\d{8,14}$/.test(entry.barcode)
+      || typeof entry.amount !== "number" || !Number.isFinite(entry.amount) || entry.amount <= 0
+      || ["calories", ...MACROS].some((key) => typeof entry[key] !== "number" || !Number.isFinite(entry[key]) || entry[key] < 0)) {
+      return [entry];
+    }
+    const metadata = { ...entry };
+    for (const key of ["id", "date", "barcode", "amount", "calories", ...MACROS]) delete metadata[key];
+    const basis = ["calories", ...MACROS].map((key) => Number((entry[key] * 100 / entry.amount).toPrecision(12)));
+    if (basis.some((value) => !Number.isFinite(value))) return [entry];
+    const product = [entry.barcode, metadata, basis];
+    const identity = JSON.stringify(product);
+    let index = productIndexes.get(identity);
+    if (index === undefined) {
+      index = products.length;
+      products.push(product);
+      productIndexes.set(identity, index);
+    }
+    const record = [index, entry.id, entry.date, entry.amount];
+    const overrides = {};
+    for (let i = 0; i < basis.length; i += 1) {
+      const key = ["calories", ...MACROS][i];
+      if (basis[i] * entry.amount / 100 !== entry[key]) overrides[key] = entry[key];
+    }
+    if (Object.keys(overrides).length) record.push(overrides);
+    return record;
+  });
+  const packed = { format: "macromate-food-cache-1", products, records };
+  return JSON.stringify(packed).length < JSON.stringify(entries).length ? packed : entries;
+}
+
+function expandFoodEntries(stored) {
+  if (Array.isArray(stored)) return stored;
+  if (!stored || typeof stored !== "object" || stored.format !== "macromate-food-cache-1"
+    || !Array.isArray(stored.products) || !Array.isArray(stored.records)) {
+    throw new Error("Unsupported or damaged food cache.");
+  }
+  return stored.records.map((record) => {
+    if (!Array.isArray(record)) throw new Error("Invalid food cache record.");
+    if (record.length === 1) return record[0];
+    const [index, id, date, amount, overrides] = record;
+    if ((record.length !== 4 && record.length !== 5) || !Number.isSafeInteger(index) || index < 0
+      || typeof id !== "string" || typeof date !== "string"
+      || typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0
+      || (overrides !== undefined && (!overrides || typeof overrides !== "object" || Array.isArray(overrides)
+        || Object.keys(overrides).some((key) => !["calories", ...MACROS].includes(key))))) {
+      throw new Error("Invalid food cache reference.");
+    }
+    const product = stored.products[index];
+    if (!Array.isArray(product) || product.length !== 3 || typeof product[0] !== "string" || !/^\d{8,14}$/.test(product[0])
+      || !product[1] || typeof product[1] !== "object" || Array.isArray(product[1])
+      || ["id", "date", "barcode", "amount", "calories", ...MACROS].some((key) => Object.prototype.hasOwnProperty.call(product[1], key))
+      || !Array.isArray(product[2]) || product[2].length !== 4
+      || product[2].some((value) => typeof value !== "number" || !Number.isFinite(value) || value < 0)) {
+      throw new Error("Missing or invalid food cache product.");
+    }
+    const entry = { ...product[1], id, date, barcode: product[0], amount };
+    for (let i = 0; i < product[2].length; i += 1) {
+      const key = ["calories", ...MACROS][i];
+      const value = overrides && Object.prototype.hasOwnProperty.call(overrides, key) ? overrides[key] : product[2][i] * amount / 100;
+      if (typeof value !== "number" || !Number.isFinite(value) || value < 0) throw new Error("Invalid food cache nutrition.");
+      entry[key] = value;
+    }
+    return entry;
+  });
+}
+
+const unreadableStorageKeys = new Set();
+const conflictingStorageKeys = new Set();
 const initialSession = window.MacroMateSupabase.peekSession();
 let currentUser = initialSession?.user || null;
 let activeStorageKey = currentUser
@@ -69,6 +145,9 @@ let cloudSyncTimer = null;
 let cloudSyncChain = Promise.resolve();
 let cloudPastEntries = [];
 let localPastEntries = loadPastEntries(activeStorageKey);
+let guestStorageBaseline = localStorage.getItem(GUEST_STORAGE_KEY);
+let accountStorageBaseline = currentUser ? localStorage.getItem(activeStorageKey) : null;
+let accountSyncBaseline = currentUser ? localStorage.getItem(`${activeStorageKey}.sync`) : null;
 let syncInfo = null;
 let editCount = 0;
 let activationGeneration = 0;
@@ -90,8 +169,8 @@ const modals = ["food-modal", "scanner-modal", "settings-modal", "allergen-alert
 
 function loadState(storageKey = GUEST_STORAGE_KEY, fallbackKey = null) {
   try {
-    const raw = localStorage.getItem(storageKey) || (fallbackKey ? localStorage.getItem(fallbackKey) : null);
-    const saved = JSON.parse(raw || "{}");
+    const raw = getStoredState(storageKey) ?? (fallbackKey ? getStoredState(fallbackKey) : null);
+    const saved = parseStoredState(raw);
     const today = getLocalDateKey(new Date());
     return {
       goals: { ...DEFAULT_GOALS, ...(saved.goals || {}) },
@@ -101,6 +180,7 @@ function loadState(storageKey = GUEST_STORAGE_KEY, fallbackKey = null) {
     };
   } catch (error) {
     console.error("Could not load saved food log:", error);
+    unreadableStorageKeys.add(storageKey);
     return { goals: { ...DEFAULT_GOALS }, entries: [], date: getLocalDateKey(new Date()), profile: null };
   }
 }
@@ -114,13 +194,85 @@ function getLocalDateKey(date) {
 
 function loadPastEntries(storageKey) {
   try {
-    const saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
+    const saved = parseStoredState(getStoredState(storageKey));
     const today = getLocalDateKey(new Date());
     return Array.isArray(saved.entries) ? saved.entries.filter((entry) => entry.date !== today) : [];
   } catch (error) {
     console.error("Could not load earlier food entries:", error);
+    unreadableStorageKeys.add(storageKey);
     return [];
   }
+}
+
+function parseStoredState(raw) {
+  const saved = JSON.parse(raw === null ? "{}" : raw);
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) throw new Error("Invalid saved state.");
+  return { ...saved, entries: saved.entries === undefined ? [] : expandFoodEntries(saved.entries) };
+}
+
+function packedState(saved) {
+  return JSON.stringify({ ...saved, entries: compactFoodEntries(saved.entries) });
+}
+
+function getStoredState(key) {
+  const current = localStorage.getItem(key);
+  if (current !== null) return current;
+  const previous = key === GUEST_STORAGE_KEY ? "macromate.v1.guest"
+    : key.startsWith(ACCOUNT_STORAGE_PREFIX) ? `macromate.v1.account.${key.slice(ACCOUNT_STORAGE_PREFIX.length)}` : null;
+  if (!previous) return null;
+  const raw = localStorage.getItem(previous);
+  if (raw === null) return null;
+  const migrated = packedState(parseStoredState(raw));
+  try {
+    const oldSync = localStorage.getItem(`${previous}.sync`);
+    if (oldSync !== null) {
+      JSON.parse(oldSync);
+      localStorage.setItem(`${key}.sync`, oldSync);
+    }
+    localStorage.setItem(key, migrated);
+  } catch (error) {
+    console.error("Could not migrate device data:", error);
+    unreadableStorageKeys.add(key);
+    return raw;
+  }
+  return migrated;
+}
+
+function assertStorageReadable(key) {
+  if (unreadableStorageKeys.has(key)) {
+    throw new Error("Saved data could not be read or migrated. The original data has not been overwritten.");
+  }
+}
+
+function assertGuestStorageUnchanged() {
+  if (localStorage.getItem(GUEST_STORAGE_KEY) !== guestStorageBaseline) {
+    throw new Error("Guest data changed in another tab. Download any unsaved changes before reloading.");
+  }
+}
+
+function assertAccountStorageUnchanged() {
+  if (!currentUser) return;
+  if (conflictingStorageKeys.has(activeStorageKey)
+    || localStorage.getItem(activeStorageKey) !== accountStorageBaseline
+    || localStorage.getItem(`${activeStorageKey}.sync`) !== accountSyncBaseline) {
+    conflictingStorageKeys.add(activeStorageKey);
+    cloudSyncReady = false;
+    storageWriteFailed = true;
+    const message = "Account data changed in another tab. Download any unsaved changes before reloading.";
+    const warning = byId("storage-error");
+    if (warning) {
+      warning.hidden = false;
+      warning.textContent = message;
+    }
+    throw new Error(message);
+  }
+}
+
+function canonicalJson(value) {
+  return JSON.stringify(value, (key, item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return item;
+    return Object.fromEntries(Object.keys(item).sort().map((name) => [name, item[name]]));
+  });
 }
 
 function serializedState() {
@@ -167,14 +319,14 @@ function readLegacyRecoveryData() {
 function guestStorageMatchesMemory(raw) {
   let saved;
   try {
-    saved = JSON.parse(raw || "{}");
+    saved = parseStoredState(raw);
   } catch {
     return false;
   }
   if (!saved || typeof saved !== "object" || Array.isArray(saved)) return false;
   if (saved.entries !== undefined && !Array.isArray(saved.entries)) return false;
   const memory = JSON.parse(serializedState());
-  const entries = (items) => items.map((item) => JSON.stringify(item)).sort();
+  const entries = (items) => items.map(canonicalJson).sort();
   return JSON.stringify(entries(saved.entries || [])) === JSON.stringify(entries(memory.entries))
     && JSON.stringify({ ...DEFAULT_GOALS, ...(saved.goals || {}) }) === JSON.stringify(memory.goals)
     && JSON.stringify(saved.profile || null) === JSON.stringify(memory.profile);
@@ -305,10 +457,15 @@ function saveState() {
     syncInfo.dirty = true;
   }
   try {
-    const serialized = serializedState();
-    localStorage.setItem(activeStorageKey, serialized);
-    if (!currentUser && activeStorageKey !== GUEST_STORAGE_KEY) localStorage.setItem(GUEST_STORAGE_KEY, serialized);
+    assertStorageReadable(activeStorageKey);
+    if (!currentUser) assertGuestStorageUnchanged();
+    else assertAccountStorageUnchanged();
+    const serialized = packedState(JSON.parse(serializedState()));
     if (currentUser) persistSyncInfo();
+    localStorage.setItem(activeStorageKey, serialized);
+    if (currentUser) accountStorageBaseline = serialized;
+    if (!currentUser && activeStorageKey !== GUEST_STORAGE_KEY) localStorage.setItem(GUEST_STORAGE_KEY, serialized);
+    if (!currentUser) guestStorageBaseline = serialized;
     const warning = byId("storage-error");
     if (warning) warning.hidden = true;
     storageWriteFailed = false;
@@ -316,7 +473,11 @@ function saveState() {
   } catch (error) {
     console.error("Could not save food log:", error);
     storageWriteFailed = true;
-    const message = "Couldn't save changes on this device. They may be lost if you close or reload this tab.";
+    const message = error.message.startsWith("Guest data changed") || error.message.startsWith("Account data changed")
+      ? error.message
+      : unreadableStorageKeys.has(activeStorageKey)
+      ? "Saved data could not be read or migrated. The original data has not been overwritten. Contact support before changing or reloading this device."
+      : "Couldn't save changes on this device. They may be lost if you close or reload this tab.";
     const warning = byId("storage-error");
     if (warning) {
       warning.textContent = message;
@@ -325,7 +486,7 @@ function saveState() {
     showToast(message);
     return false;
   } finally {
-    if (currentUser) scheduleAccountSync();
+    if (currentUser && !unreadableStorageKeys.has(activeStorageKey)) scheduleAccountSync();
   }
 }
 
@@ -337,7 +498,9 @@ function scheduleAccountSync() {
     queueAccountSync().catch((error) => {
       console.error("Could not sync MacroTracker data:", error);
       if (error.message.startsWith("Sync conflict:")) cloudSyncReady = false;
-      const message = error.message.startsWith("Sync conflict:")
+      const message = error.message.startsWith("Account data changed in another tab")
+        ? error.message
+        : error.message.startsWith("Sync conflict:")
         ? "Account data changed on another device. Your local changes are saved here and have not overwritten it."
         : "Your changes are saved on this device, but couldn't be synced. Check your connection.";
       byId("sync-status").textContent = message;
@@ -360,6 +523,7 @@ function queueAccountRefresh() {
 
 async function refreshAccountNow() {
   if (!currentUser || !cloudSyncReady || !syncInfo || syncInfo.dirty || settingsOrGoalsOpen()) return;
+  assertAccountStorageUnchanged();
   const userId = currentUser.id;
   const generation = activationGeneration;
   const startingEditCount = editCount;
@@ -367,19 +531,22 @@ async function refreshAccountNow() {
   const storedState = localStorage.getItem(storageKey);
   const storedSync = localStorage.getItem(`${storageKey}.sync`);
   if (loadSyncInfo().dirty) return;
-  const remoteData = await window.MacroMateSupabase.getUserData(userId);
+  const remoteData = await getExpandedAccountData(userId);
   if (generation !== activationGeneration || currentUser?.id !== userId || !cloudSyncReady || settingsOrGoalsOpen()
     || syncInfo.dirty || editCount !== startingEditCount || activeStorageKey !== storageKey
     || storedState !== localStorage.getItem(storageKey)
     || storedSync !== localStorage.getItem(`${storageKey}.sync`)) return;
+  assertAccountStorageUnchanged();
   if (!remoteData) throw new Error("Account data was not found. Your local data has been preserved.");
   applyState(remoteData);
   cloudPastEntries = (remoteData.entries || []).filter((entry) => entry.date !== state.date);
   localPastEntries = cloudPastEntries;
   syncInfo.revision = remoteData.revision;
   syncInfo.base = goalsProfileSnapshot();
+  syncInfo.dirty = remoteData.storageNeedsCompaction;
   persistActiveState();
   persistSyncInfo();
+  if (syncInfo.dirty) scheduleAccountSync();
   render();
   renderGoalSetupForm();
   byId("sync-status").textContent = "Your data syncs to your account.";
@@ -392,7 +559,7 @@ function settingsOrGoalsOpen() {
 }
 
 function refreshAccountInBackground() {
-  if (!currentUser) return;
+  if (!currentUser || storageWriteFailed) return;
   let task;
   if (!cloudSyncReady) {
     // Sync was paused or failed earlier; retry so devices don't stay out of sync.
@@ -406,7 +573,9 @@ function refreshAccountInBackground() {
   }
   task.catch((error) => {
     console.error("Could not refresh MacroTracker account data:", error);
-    byId("sync-status").textContent = "Couldn't refresh account data. Your device data is safe; check your connection.";
+    byId("sync-status").textContent = error.message.startsWith("Account data changed in another tab")
+      ? error.message
+      : "Couldn't refresh account data. Your device data is safe; check your connection.";
   });
 }
 
@@ -439,13 +608,24 @@ function hasEntryConflicts(remoteEntries, localEntries) {
   const localById = new Map(localEntries.filter((entry) => entry?.id).map((entry) => [entry.id, entry]));
   return remoteEntries.some((entry) => {
     if (!entry?.id || !localById.has(entry.id)) return false;
-    return JSON.stringify(entry) !== JSON.stringify(localById.get(entry.id));
+    return canonicalJson(entry) !== canonicalJson(localById.get(entry.id));
   });
+}
+
+async function getExpandedAccountData(userId) {
+  const data = await window.MacroMateSupabase.getUserData(userId);
+  if (!data) return null;
+  const entries = expandFoodEntries(data.entries);
+  const storageNeedsCompaction = Boolean(window.MacroMateSupabase.compactStorageEnabled?.()
+    && Array.isArray(data.entries) && !Array.isArray(compactFoodEntries(entries)));
+  return { ...data, entries, storageNeedsCompaction };
 }
 
 async function syncAccountNow(retryOnConflict = true) {
   refreshDate();
   if (!currentUser || !cloudSyncReady || !syncInfo?.dirty) return;
+  assertStorageReadable(activeStorageKey);
+  assertAccountStorageUnchanged();
   const userId = currentUser.id;
   const snapshot = JSON.stringify(state);
   const snapshotState = JSON.parse(snapshot);
@@ -456,14 +636,16 @@ async function syncAccountNow(retryOnConflict = true) {
     await window.MacroMateSupabase.saveUserData({
       user_id: userId,
       goals: snapshotState.goals,
-      entries: [...pastEntriesSnapshot, ...snapshotState.entries],
+      entries: window.MacroMateSupabase.compactStorageEnabled?.()
+        ? compactFoodEntries([...pastEntriesSnapshot, ...snapshotState.entries])
+        : [...pastEntriesSnapshot, ...snapshotState.entries],
       profile: snapshotState.profile,
       revision,
       updated_at: new Date().toISOString(),
     }, syncInfo.revision);
   } catch (error) {
     if (!retryOnConflict || !error.message.startsWith("Sync conflict:")) throw error;
-    const remoteData = await window.MacroMateSupabase.getUserData(userId);
+    const remoteData = await getExpandedAccountData(userId);
     if (currentUser?.id !== userId) return;
     if (remoteData) {
       if (!mergeRemoteData(remoteData)) {
@@ -489,7 +671,10 @@ async function syncAccountNow(retryOnConflict = true) {
 }
 
 function persistSyncInfo() {
-  localStorage.setItem(`${activeStorageKey}.sync`, JSON.stringify(syncInfo));
+  assertAccountStorageUnchanged();
+  const serialized = JSON.stringify(syncInfo);
+  localStorage.setItem(`${activeStorageKey}.sync`, serialized);
+  accountSyncBaseline = serialized;
 }
 
 function loadSyncInfo() {
@@ -521,9 +706,18 @@ function applyState(nextState) {
 }
 
 async function activateAccount(user, { guestData = null, bootstrap = false } = {}) {
+  if (currentUser) assertStorageReadable(activeStorageKey);
+  if (currentUser && storageWriteFailed) {
+    throw new Error("Unsaved device changes must be resolved before reconnecting the account.");
+  }
+  if (currentUser?.id === user.id) assertAccountStorageUnchanged();
   const activation = ++activationGeneration;
   if (!bootstrap && !currentUser && guestData) {
-    localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(guestData));
+    assertStorageReadable(GUEST_STORAGE_KEY);
+    assertGuestStorageUnchanged();
+    const serialized = packedState(guestData);
+    localStorage.setItem(GUEST_STORAGE_KEY, serialized);
+    guestStorageBaseline = serialized;
   }
   if (!user.created_at && typeof window.MacroMateSupabase.getCurrentUser === "function") {
     // Charts start on the account creation day, so every device needs the same value.
@@ -543,6 +737,9 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
   const activationEditCount = editCount;
   const accountCacheExists = localStorage.getItem(activeStorageKey) !== null;
   const accountCache = loadState(activeStorageKey);
+  assertStorageReadable(activeStorageKey);
+  accountStorageBaseline = localStorage.getItem(activeStorageKey);
+  accountSyncBaseline = localStorage.getItem(`${activeStorageKey}.sync`);
   const guestEntries = !bootstrap && guestData
     ? guestData.entries.filter((entry) => !syncInfo.importedGuestIds.includes(entry.id) && !syncInfo.pendingGuestIds.includes(entry.id))
     : [];
@@ -550,9 +747,10 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
 
   let remoteData;
   try {
-    remoteData = await window.MacroMateSupabase.getUserData(user.id);
+    remoteData = await getExpandedAccountData(user.id);
   } catch (error) {
     if (activation !== activationGeneration) return false;
+    assertAccountStorageUnchanged();
     console.error("Could not load MacroTracker account data:", error);
     if (editCount === activationEditCount) {
       if (accountCacheExists) applyState(accountCache);
@@ -574,6 +772,7 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
   }
 
   if (activation !== activationGeneration) return false;
+  assertAccountStorageUnchanged();
   const diverged = Boolean(remoteData) && syncInfo.dirty && syncInfo.revision !== remoteData.revision;
   if (editCount !== activationEditCount) {
     if (editCount === activationEditCount && accountCacheExists) applyState(accountCache);
@@ -637,7 +836,7 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
   }
   syncInfo.revision = remoteData?.revision || null;
   syncInfo.pendingGuestIds.push(...guestEntries.map((entry) => entry.id));
-  syncInfo.dirty = syncInfo.dirty || !remoteData || guestEntries.length > 0;
+  syncInfo.dirty = syncInfo.dirty || !remoteData || guestEntries.length > 0 || remoteData.storageNeedsCompaction;
   cloudSyncReady = true;
   render();
   persistActiveState();
@@ -664,8 +863,12 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
 }
 
 function persistActiveState() {
-  const serialized = serializedState();
+  assertStorageReadable(activeStorageKey);
+  assertAccountStorageUnchanged();
+  if (currentUser && syncInfo) persistSyncInfo();
+  const serialized = packedState(JSON.parse(serializedState()));
   localStorage.setItem(activeStorageKey, serialized);
+  if (currentUser) accountStorageBaseline = serialized;
 }
 
 function setTheme(theme) {
@@ -1322,6 +1525,11 @@ function renderAdvice() {
 }
 
 function render() {
+  if (unreadableStorageKeys.has(activeStorageKey)) {
+    const warning = byId("storage-error");
+    warning.hidden = false;
+    warning.textContent = "Saved data could not be read or migrated. The original data has not been overwritten. Contact support before changing or reloading this device.";
+  }
   refreshAgeAdjustedGoals();
   renderAdvice();
   const date = new Date(`${state.date}T12:00:00`);
@@ -2640,6 +2848,7 @@ byId("signout-button").addEventListener("click", async () => {
     activeStorageKey = GUEST_STORAGE_KEY;
     localPastEntries = loadPastEntries(activeStorageKey);
     applyState(loadState(activeStorageKey));
+    guestStorageBaseline = localStorage.getItem(GUEST_STORAGE_KEY);
     render();
     renderAccountPanel();
     resetGoalsForm();

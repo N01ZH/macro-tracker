@@ -299,6 +299,33 @@ test("Today Ultra macros shares only today's foods and their saved details", () 
   assert.match(summary, /Vitamin C: Not available; 0 of 1 foods have data/);
 });
 
+test("compact food snapshots preserve Ultra totals and the ChatGPT summary", () => {
+  const app = createAnalyticsApp();
+  vm.runInContext(`state.entries = Array.from({ length: 30 }, (_, index) => {
+    const amount = index % 2 ? 37 : 150;
+    const ratio = amount / 100;
+    const entry = { id: String(index), date: state.date, barcode: "1234567890123", amount, unit: "g",
+      name: "Cereal with a long descriptive name", brand: "Example", ingredients: "Oats and other ingredients",
+      calories: 123.45 * ratio, protein: 10.1 * ratio, carbs: 21.3 * ratio, fat: 4.7 * ratio,
+      ultraNutrients: { fiber: 2, caffeine: 0.032, sugars: 0, "vitamin-c": 0.00005 } };
+    entry.ultraBasis = ultraProductBasis(entry);
+    return entry;
+  });
+  summaryScope = "today-ultra";
+  renderUltra(); refreshChatGPTSummary();
+  globalThis.beforeTotals = JSON.stringify(currentUltraTotals());
+  globalThis.beforeSummary = byId("analytics-copy-fallback").value;
+  globalThis.beforeResults = byId("ultra-results").innerHTML;
+  globalThis.packed = JSON.parse(JSON.stringify(compactFoodEntries(state.entries)));
+  state.entries = expandFoodEntries(packed);
+  renderUltra(); refreshChatGPTSummary();`, app.context);
+
+  assert.equal(app.context.packed.format, "macromate-food-cache-1");
+  assert.equal(vm.runInContext("JSON.stringify(currentUltraTotals())", app.context), app.context.beforeTotals);
+  assert.equal(app.elements.get("analytics-copy-fallback").value, app.context.beforeSummary);
+  assert.equal(app.elements.get("ultra-results").innerHTML, app.context.beforeResults);
+});
+
 test("summary is not generated before a period is selected", () => {
   const app = createAnalyticsApp();
   vm.runInContext("summaryScope = null; refreshChatGPTSummary();", app.context);
