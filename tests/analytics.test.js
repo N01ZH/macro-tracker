@@ -222,6 +222,9 @@ test("ChatGPT summary includes saved profile and food data but excludes account 
       protein: 10, carbs: 20, fat: 3, ingredients: "oats" }];
     state.entries = [{ id: "today", date: state.date, name: "Today's food", calories: 300,
       protein: 30, carbs: 40, fat: 7, allergenTags: ["en:milk"] }];
+    summaryScope = "custom";
+    byId("summary-start").value = "2020-01-01";
+    byId("summary-end").value = state.date;
     refreshChatGPTSummary();`, app.context);
   const summary = app.elements.get("analytics-copy-fallback").value;
   for (const value of ["1990-05-01", "female", "170", "65", "moderate", "strength", "maintain",
@@ -259,6 +262,73 @@ test("ChatGPT summary groups foods by day and rounds totals without hiding missi
   assert.match(summary, /Barcode: 123/);
   assert.match(summary, /Protein-quality override: low/);
   assert.doesNotMatch(summary, /127\.199999|28\.799999|"foodLog"/);
+});
+
+test("weekly summary includes exactly seven local dates and excludes invalid dates", () => {
+  const app = createAnalyticsApp();
+  vm.runInContext(`state.date = "2024-01-03";
+    localPastEntries = [
+      { id: "before", date: "2023-12-27", name: "Too early" },
+      { id: "start", date: "2023-12-28", name: "First day" },
+      { id: "today", date: "2024-01-03", name: "Last day" },
+      { id: "after", date: "2024-01-04", name: "Future food" },
+      { id: "invalid", date: "2023-12-32", name: "Invalid date food" },
+      { id: "undated", name: "Undated food" },
+    ]; refreshChatGPTSummary();`, app.context);
+  const summary = app.elements.get("analytics-copy-fallback").value;
+  assert.match(summary, /2023-12-28 to 2024-01-03, inclusive/);
+  assert.match(summary, /First day/);
+  assert.match(summary, /Last day/);
+  assert.doesNotMatch(summary, /Too early|Future food|Invalid date food|Undated food/);
+});
+
+test("custom summary includes both endpoints and rejects incomplete or reversed dates", async () => {
+  const app = createAnalyticsApp();
+  vm.runInContext(`summaryScope = "custom";
+    byId("summary-start").value = "2024-02-28";
+    byId("summary-end").value = "2024-02-29";
+    localPastEntries = [
+      { id: "before", date: "2024-02-27", name: "Outside" },
+      { id: "first", date: "2024-02-28", name: "Start" },
+      { id: "last", date: "2024-02-29", name: "End" },
+      { id: "after", date: "2024-03-01", name: "After" },
+    ]; refreshChatGPTSummary();`, app.context);
+  let summary = app.elements.get("analytics-copy-fallback").value;
+  assert.match(summary, /Start/);
+  assert.match(summary, /End/);
+  assert.doesNotMatch(summary, /Outside|After/);
+  for (const [start, end] of [["2024-03-01", "2024-02-29"], ["", "2024-02-29"], ["2023-02-29", "2024-02-29"]]) {
+    app.elements.get("summary-start").value = start;
+    app.elements.get("summary-end").value = end;
+    vm.runInContext("refreshChatGPTSummary();", app.context);
+    summary = app.elements.get("analytics-copy-fallback").value;
+    assert.equal(summary, "");
+    assert.match(app.elements.get("analytics-copy-status").textContent, /Choose valid dates/);
+    const event = { preventDefault() { this.prevented = true; } };
+    app.context.copyEvent = event;
+    await vm.runInContext("copyAnalyticsSummary(copyEvent)", app.context);
+    assert.equal(event.prevented, true);
+  }
+  app.elements.get("summary-start").value = "2024-02-28";
+  app.elements.get("summary-end").value = "2024-02-29";
+  vm.runInContext("refreshChatGPTSummary();", app.context);
+  assert.match(app.elements.get("analytics-copy-fallback").value, /Start/);
+  assert.equal(app.elements.get("analytics-copy-status").textContent, "");
+});
+
+test("lifetime summary shows aggregate totals and missing data without individual foods", () => {
+  const app = createAnalyticsApp();
+  vm.runInContext(`summaryScope = "lifetime";
+    localPastEntries = [
+      { id: "one", date: "2020-01-02", name: "Private food", calories: 100, protein: 10, carbs: null, fat: 1 },
+      { id: "two", date: "2020-01-02", name: "Other food", calories: 200, protein: null, carbs: null, fat: 2 },
+      { id: "three", name: "Undated food", calories: 50, protein: 5, carbs: null, fat: 1 },
+    ]; refreshChatGPTSummary();`, app.context);
+  const summary = app.elements.get("analytics-copy-fallback").value;
+  assert.match(summary, /Food entries: 3; logged days with a valid date: 1/);
+  assert.match(summary, /1 entry has no valid date/);
+  assert.match(summary, /Total: 350 kcal \| 15 g protein \(partial\) \| unknown g carbs \| 4 g fat/);
+  assert.doesNotMatch(summary, /Private food|Other food|Undated food|2020-01-02/);
 });
 
 test("clipboard failure selects the editable summary for manual copying", async () => {

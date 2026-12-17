@@ -7,15 +7,15 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261217-19">
-    <script src="supabase-config.js?v=20261217-19" defer></script>
-    <script src="username-utils.js?v=20261217-19" defer></script>
-    <script src="supabase-client.js?v=20261217-19" defer></script>
-    <script src="goal-targets.js?v=20261217-19" defer></script>
-    <script src="protein-quality.js?v=20261217-19" defer></script>
-    <script src="food-data-central.js?v=20261217-19" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261217-19" defer></script>
-    <script src="app.js?v=20261217-19" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261217-20">
+    <script src="supabase-config.js?v=20261217-20" defer></script>
+    <script src="username-utils.js?v=20261217-20" defer></script>
+    <script src="supabase-client.js?v=20261217-20" defer></script>
+    <script src="goal-targets.js?v=20261217-20" defer></script>
+    <script src="protein-quality.js?v=20261217-20" defer></script>
+    <script src="food-data-central.js?v=20261217-20" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261217-20" defer></script>
+    <script src="app.js?v=20261217-20" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -149,8 +149,18 @@
           <div class="card chatgpt-card">
             <p class="eyebrow">YOUR NUTRITION SUMMARY</p>
             <h2>Review before sharing</h2>
-            <p>This includes your saved date of birth, age, sex, height, weight, activity, training, weight goal, allergies, nutrition goals and all available food logs, including food names, amounts, nutrition and ingredients. Account details and login credentials are excluded.</p>
+            <p>This includes your saved date of birth, age, sex, height, weight, activity, training, weight goal, allergies and nutrition goals. Food summaries include names, amounts, nutrition and available ingredients; lifetime statistics contain totals only. Account details and login credentials are excluded.</p>
             <p>This can contain sensitive health information. Review or edit it below. The button copies your text and opens ChatGPT; nothing is sent automatically. Paste and send it there only if you choose to share it with OpenAI. If copying fails, return here and copy the text manually.</p>
+            <div class="summary-options" role="group" aria-label="Summary period">
+              <button type="button" class="summary-option active" data-summary-scope="week" aria-pressed="true">Last 7 days</button>
+              <button type="button" class="summary-option" data-summary-scope="lifetime" aria-pressed="false">Lifetime totals</button>
+              <button type="button" class="summary-option" data-summary-scope="custom" aria-pressed="false">Choose dates</button>
+            </div>
+            <div class="summary-dates" id="summary-dates" hidden>
+              <label for="summary-start">From<input id="summary-start" type="date"></label>
+              <label for="summary-end">To<input id="summary-end" type="date"></label>
+            </div>
+            <p class="summary-hint">Date ranges include both dates and omit foods without a valid date. Changing the selection replaces your preview edits.</p>
             <label for="analytics-copy-fallback">Summary to copy</label>
             <textarea class="analytics-copy-fallback" id="analytics-copy-fallback" rows="14" spellcheck="false"></textarea>
             <div class="account-actions">

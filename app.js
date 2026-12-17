@@ -55,6 +55,8 @@ let editingGoalProfile = false;
 let editingAllergies = false;
 let analyticsRange = "week";
 let analyticsMetric = "all";
+let summaryScope = "week";
+let summaryValid = true;
 
 const byId = (id) => document.getElementById(id);
 const modals = ["food-modal", "scanner-modal", "settings-modal", "allergen-alert-modal"].map(byId);
@@ -608,6 +610,11 @@ function keyFromDate(date) {
   return getLocalDateKey(date);
 }
 
+function validSummaryDate(key) {
+  const date = dateFromKey(key);
+  return date && keyFromDate(date) === key;
+}
+
 function buildChatGPTSummary() {
   const profile = state.profile || {};
   const age = profile.birthDate ? calculateAgeFromBirthDate(profile.birthDate) : profile.age;
@@ -646,25 +653,44 @@ function buildChatGPTSummary() {
     "DAILY GOALS",
     metrics.map(([key, unit]) => `${quantity(state.goals[key])} ${unit}`).join(" | "),
     "",
-    "FOOD LOG (all available history)",
   ];
+  let entries = allFoodEntries();
+  if (summaryScope === "lifetime") {
+    const dated = entries.filter((entry) => validSummaryDate(entry.date));
+    const dates = new Set(dated.map((entry) => entry.date));
+    lines.push("LIFETIME STATISTICS (all available history)",
+      `Food entries: ${entries.length}; logged days with a valid date: ${dates.size}.`);
+    const undatedCount = entries.length - dated.length;
+    if (undatedCount) lines.push(`${undatedCount} ${undatedCount === 1 ? "entry has" : "entries have"} no valid date and ${undatedCount === 1 ? "is" : "are"} included in the totals.`);
+    if (!entries.length) lines.push("No food logged.");
+    else lines.push(`Total: ${nutritionTotals(entries)}`);
+    return lines.join("\n");
+  }
+  const end = summaryScope === "custom" ? byId("summary-end").value : state.date;
+  const weekStart = dateFromKey(state.date);
+  weekStart.setDate(weekStart.getDate() - 6);
+  const start = summaryScope === "custom" ? byId("summary-start").value : keyFromDate(weekStart);
+  entries = entries.filter((entry) => validSummaryDate(entry.date) && entry.date >= start && entry.date <= end);
+  lines.push(`FOOD LOG (${start} to ${end}, inclusive)`);
   const byDate = new Map();
-  for (const entry of allFoodEntries()) {
-    const date = typeof entry.date === "string" && entry.date ? entry.date : "Date not recorded";
+  for (const entry of entries) {
+    const date = entry.date;
     if (!byDate.has(date)) byDate.set(date, []);
     byDate.get(date).push(entry);
   }
   if (!byDate.size) lines.push("No food logged.");
-  for (const [date, entries] of [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    const totals = metrics.map(([key, unit]) => {
-      const amounts = entries.map((entry) => number(entry[key]));
+  function nutritionTotals(foodEntries) {
+    return metrics.map(([key, unit]) => {
+      const amounts = foodEntries.map((entry) => number(entry[key]));
       const recorded = amounts.filter((amount) => amount !== null);
       if (!recorded.length) return `unknown ${unit}`;
       const total = recorded.reduce((sum, amount) => sum + amount, 0);
-      return `${quantity(total)} ${unit}${recorded.length < entries.length ? " (partial)" : ""}`;
+      return `${quantity(total)} ${unit}${recorded.length < foodEntries.length ? " (partial)" : ""}`;
     }).join(" | ");
-    lines.push("", `${date}${date === state.date ? " (today; log may be incomplete)" : ""}`, `Daily total: ${totals}`);
-    for (const entry of entries) {
+  }
+  for (const [date, dayEntries] of [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    lines.push("", `${date}${date === state.date ? " (today; log may be incomplete)" : ""}`, `Daily total: ${nutritionTotals(dayEntries)}`);
+    for (const entry of dayEntries) {
       const name = value(entry.name);
       const brand = entry.brand ? ` (${entry.brand})` : "";
       const portion = number(entry.amount) === null ? "amount unknown" : `${quantity(entry.amount)} ${entry.unit || "(unit not recorded)"}`;
@@ -681,6 +707,15 @@ function buildChatGPTSummary() {
 }
 
 function refreshChatGPTSummary() {
+  const start = byId("summary-start").value;
+  const end = byId("summary-end").value;
+  summaryValid = summaryScope !== "custom" || (validSummaryDate(start) && validSummaryDate(end) && start <= end);
+  byId("copy-analytics-summary").setAttribute("aria-disabled", String(!summaryValid));
+  if (!summaryValid) {
+    byId("analytics-copy-fallback").value = "";
+    byId("analytics-copy-status").textContent = "Choose valid dates with the start on or before the end.";
+    return;
+  }
   byId("analytics-copy-fallback").value = buildChatGPTSummary();
   byId("analytics-copy-status").textContent = "";
 }
@@ -817,7 +852,11 @@ function renderAnalytics() {
   byId("analytics-quality").innerHTML = `<strong>Protein source estimate</strong><span>${fmt(lowerQualityProtein)} g flagged as potentially lower-quality (${lowQualityPercent}% of logged protein).</span>`;
 }
 
-async function copyAnalyticsSummary() {
+async function copyAnalyticsSummary(event) {
+  if (!summaryValid) {
+    event?.preventDefault();
+    return;
+  }
   const fallback = byId("analytics-copy-fallback");
   const status = byId("analytics-copy-status");
   try {
@@ -1958,6 +1997,25 @@ byId("analytics-metric").addEventListener("change", (event) => {
 
 byId("copy-analytics-summary").addEventListener("click", copyAnalyticsSummary);
 byId("refresh-chatgpt-summary").addEventListener("click", refreshChatGPTSummary);
+document.querySelectorAll("[data-summary-scope]").forEach((button) => {
+  button.addEventListener("click", () => {
+    summaryScope = button.dataset.summaryScope;
+    document.querySelectorAll("[data-summary-scope]").forEach((candidate) => {
+      const active = candidate === button;
+      candidate.classList.toggle("active", active);
+      candidate.setAttribute("aria-pressed", String(active));
+    });
+    byId("summary-dates").hidden = summaryScope !== "custom";
+    if (summaryScope === "custom" && !byId("summary-start").value && !byId("summary-end").value) {
+      const start = dateFromKey(state.date);
+      start.setDate(start.getDate() - 6);
+      byId("summary-start").value = keyFromDate(start);
+      byId("summary-end").value = state.date;
+    }
+    refreshChatGPTSummary();
+  });
+});
+["summary-start", "summary-end"].forEach((id) => byId(id).addEventListener("change", refreshChatGPTSummary));
 byId("analytics-metric").addEventListener("keydown", (event) => {
   if ((event.key === "Escape" || (event.key === "Enter" && event.target.matches('input[type="radio"]'))) && event.currentTarget.open) {
     event.preventDefault();
