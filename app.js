@@ -55,8 +55,8 @@ let editingGoalProfile = false;
 let editingAllergies = false;
 let analyticsRange = "week";
 let analyticsMetric = "all";
-let summaryScope = "week";
-let summaryValid = true;
+let summaryScope = null;
+let summaryValid = false;
 
 const byId = (id) => document.getElementById(id);
 const modals = ["food-modal", "scanner-modal", "settings-modal", "allergen-alert-modal"].map(byId);
@@ -183,7 +183,7 @@ function queueAccountRefresh() {
 }
 
 async function refreshAccountNow() {
-  if (!currentUser || !cloudSyncReady || !syncInfo || syncInfo.dirty || !byId("settings-modal").hidden) return;
+  if (!currentUser || !cloudSyncReady || !syncInfo || syncInfo.dirty || settingsOrGoalsOpen()) return;
   const userId = currentUser.id;
   const generation = activationGeneration;
   const startingEditCount = editCount;
@@ -192,7 +192,7 @@ async function refreshAccountNow() {
   const storedSync = localStorage.getItem(`${storageKey}.sync`);
   if (loadSyncInfo().dirty) return;
   const remoteData = await window.MacroMateSupabase.getUserData(userId);
-  if (generation !== activationGeneration || currentUser?.id !== userId || !cloudSyncReady || !byId("settings-modal").hidden
+  if (generation !== activationGeneration || currentUser?.id !== userId || !cloudSyncReady || settingsOrGoalsOpen()
     || syncInfo.dirty || editCount !== startingEditCount || activeStorageKey !== storageKey
     || storedState !== localStorage.getItem(storageKey)
     || storedSync !== localStorage.getItem(`${storageKey}.sync`)) return;
@@ -211,12 +211,16 @@ async function refreshAccountNow() {
 
 let accountReactivating = false;
 
+function settingsOrGoalsOpen() {
+  return !byId("settings-modal").hidden || !byId("goals-panel").hidden;
+}
+
 function refreshAccountInBackground() {
   if (!currentUser) return;
   let task;
   if (!cloudSyncReady) {
     // Sync was paused or failed earlier; retry so devices don't stay out of sync.
-    if (accountReactivating || !byId("settings-modal").hidden) return;
+    if (accountReactivating || settingsOrGoalsOpen()) return;
     accountReactivating = true;
     task = activateAccount(currentUser, { bootstrap: true }).finally(() => { accountReactivating = false; });
   } else if (syncInfo?.dirty) {
@@ -274,7 +278,7 @@ async function syncAccountNow(retryOnConflict = true) {
     persistActiveState();
     persistSyncInfo();
     render();
-    if (byId("settings-modal").hidden) renderGoalSetupForm();
+    if (!settingsOrGoalsOpen()) renderGoalSetupForm();
     return syncAccountNow(false);
   }
   if (currentUser?.id === userId) {
@@ -429,7 +433,8 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
   if (activation !== activationGeneration) return false;
   setAccountMessage("");
   if (!remoteData && !bootstrap && !guestData?.profile) {
-    selectSettingsTab("goals");
+    closeModal(byId("settings-modal"));
+    byId("main-tab-goals").click();
     byId("goal-setup-form").elements.birthDate.focus();
   }
   return true;
@@ -472,7 +477,7 @@ function renderAccountPanel() {
   } else {
     setAccountMessage("");
   }
-  renderGoalSetupForm();
+  if (byId("goals-panel").hidden) renderGoalSetupForm();
 }
 
 function showAccountAuthPanel(panelName) {
@@ -707,6 +712,7 @@ function buildChatGPTSummary() {
 }
 
 function refreshChatGPTSummary() {
+  if (!summaryScope) return;
   const start = byId("summary-start").value;
   const end = byId("summary-end").value;
   summaryValid = summaryScope !== "custom" || (validSummaryDate(start) && validSummaryDate(end) && start <= end);
@@ -1033,10 +1039,6 @@ function showModal(modal) {
 
 function closeModal(modal) {
   modal.hidden = true;
-  if (modal === byId("settings-modal")) {
-    editingAllergies = false;
-    resetGoalsForm();
-  }
   if (modal === byId("scanner-modal")) stopCamera();
 }
 
@@ -1526,8 +1528,7 @@ byId("scan-button").addEventListener("click", () => {
 });
 
 byId("settings-button").addEventListener("click", () => {
-  resetGoalsForm();
-  selectSettingsTab("goals");
+  selectSettingsTab("appearance");
   renderAccountPanel();
   showModal(byId("settings-modal"));
 });
@@ -1693,7 +1694,6 @@ byId("goals-form").addEventListener("submit", (event) => {
   saveState();
   render();
   resetGoalsForm();
-  closeModal(byId("settings-modal"));
   showToast("Daily goals updated.");
 });
 
@@ -1864,6 +1864,8 @@ byId("signout-button").addEventListener("click", async () => {
     applyState(loadState(activeStorageKey));
     render();
     renderAccountPanel();
+    resetGoalsForm();
+    renderGoalSetupForm();
     showToast("Signed out. Guest mode is ready.");
   } catch (error) {
     console.error("Could not sign out of MacroTracker:", error);
@@ -1963,6 +1965,7 @@ byId("cancel-goal-profile-edit").addEventListener("click", () => {
 document.querySelectorAll("[data-main-tab]").forEach((tab) => {
   tab.addEventListener("click", () => {
     const selected = tab.dataset.mainTab;
+    const leavingGoals = selected !== "goals" && !byId("goals-panel").hidden;
     document.querySelectorAll("[data-main-tab]").forEach((candidate) => {
       const active = candidate === tab;
       candidate.classList.toggle("active", active);
@@ -1972,8 +1975,17 @@ document.querySelectorAll("[data-main-tab]").forEach((tab) => {
     document.querySelectorAll("[data-main-panel]").forEach((panel) => {
       panel.hidden = panel.dataset.mainPanel !== selected;
     });
+    if (selected === "goals") {
+      resetGoalsForm();
+      renderGoalSetupForm();
+    }
+    if (leavingGoals) {
+      editingAllergies = false;
+      editingGoalProfile = false;
+      refreshAccountInBackground();
+    }
     if (selected === "analytics") renderAnalytics();
-    if (selected === "chatgpt") refreshChatGPTSummary();
+    if (selected === "chatgpt" && summaryScope) refreshChatGPTSummary();
   });
 });
 
@@ -1996,7 +2008,6 @@ byId("analytics-metric").addEventListener("change", (event) => {
 });
 
 byId("copy-analytics-summary").addEventListener("click", copyAnalyticsSummary);
-byId("refresh-chatgpt-summary").addEventListener("click", refreshChatGPTSummary);
 document.querySelectorAll("[data-summary-scope]").forEach((button) => {
   button.addEventListener("click", () => {
     summaryScope = button.dataset.summaryScope;
@@ -2012,6 +2023,7 @@ document.querySelectorAll("[data-summary-scope]").forEach((button) => {
       byId("summary-start").value = keyFromDate(start);
       byId("summary-end").value = state.date;
     }
+    byId("summary-result").hidden = false;
     refreshChatGPTSummary();
   });
 });

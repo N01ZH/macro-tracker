@@ -134,7 +134,7 @@ form textarea { min-height: 62px; padding-top: 9px; resize: vertical; }
 form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0 3px #e6f2e9; }
 .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
 .form-grid.three { grid-template-columns: repeat(3, 1fr); gap: 9px; }
-.settings-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: -5px 0 20px; padding: 4px; border-radius: 9px; background: #f2f5f0; }
+.settings-tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; margin: -5px 0 20px; padding: 4px; border-radius: 9px; background: #f2f5f0; }
 .settings-tab { min-height: 36px; border: 0; border-radius: 7px; background: transparent; color: #78837b; font-size: 11px; font-weight: 700; }
 .settings-tab.active { background: white; color: var(--green-dark); box-shadow: 0 1px 3px #1d2c2812; }
 .settings-panel[hidden] { display: none; }
@@ -163,6 +163,7 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 .signed-in-card span { overflow-wrap: anywhere; color: #68766d; font-size: 11px; }
 .signed-in-card .sync-status { color: #87928a; font-size: 10px; }
 .goal-setup-section { margin-top: 21px; padding-top: 18px; border-top: 1px solid #e9ece7; }
+.goals-card { max-width: 760px; padding: 22px; }
 #goals-fields, .allergy-settings fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .goals-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
 .goals-summary[hidden] { display: none; }

@@ -38,6 +38,7 @@ function createAnalyticsApp() {
   const end = source.indexOf('byId("add-food-button").addEventListener');
   assert.notEqual(end, -1);
   vm.runInContext(source.slice(0, end), context);
+  vm.runInContext('summaryScope = "week";', context);
   return { context, elements };
 }
 
@@ -240,6 +241,45 @@ test("ChatGPT summary handles missing profile and logs without fabricating value
   assert.match(summary, /Age: not recorded/);
   assert.match(summary, /No food logged/);
   assert.match(summary, /Missing values are unknown/);
+});
+
+test("summary is not generated before a period is selected", () => {
+  const app = createAnalyticsApp();
+  vm.runInContext("summaryScope = null; refreshChatGPTSummary();", app.context);
+  assert.equal(app.elements.has("analytics-copy-fallback"), false);
+});
+
+test("choosing a summary option reveals and updates the preview", () => {
+  const app = createAnalyticsApp();
+  const buttons = ["week", "custom", "lifetime"].map((scope) => ({
+    dataset: { summaryScope: scope }, attributes: {},
+    classList: { toggle() {} },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    addEventListener(type, handler) { this[type] = handler; },
+  }));
+  app.context.document.querySelectorAll = () => buttons;
+  for (const id of ["summary-start", "summary-end"]) {
+    const element = app.context.document.getElementById(id);
+    element.addEventListener = (type, handler) => { element[type] = handler; };
+  }
+  const result = app.context.document.getElementById("summary-result");
+  result.hidden = true;
+  const source = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
+  const start = source.indexOf('document.querySelectorAll("[data-summary-scope]")');
+  const end = source.indexOf('byId("analytics-metric").addEventListener("keydown"', start);
+  vm.runInContext(source.slice(start, end), app.context);
+  assert.equal(result.hidden, true);
+  buttons[0].click();
+  assert.equal(result.hidden, false);
+  assert.match(app.elements.get("analytics-copy-fallback").value, /FOOD LOG/);
+  buttons[1].click();
+  assert.equal(app.elements.get("summary-dates").hidden, false);
+  assert.ok(app.elements.get("summary-start").value);
+  buttons[2].click();
+  assert.equal(app.elements.get("summary-dates").hidden, true);
+  assert.match(app.elements.get("analytics-copy-fallback").value, /LIFETIME STATISTICS/);
+  assert.equal(buttons[2].attributes["aria-pressed"], "true");
+  assert.equal(buttons[0].attributes["aria-pressed"], "false");
 });
 
 test("ChatGPT summary groups foods by day and rounds totals without hiding missing data", () => {

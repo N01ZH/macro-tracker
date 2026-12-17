@@ -7,15 +7,15 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261217-20">
-    <script src="supabase-config.js?v=20261217-20" defer></script>
-    <script src="username-utils.js?v=20261217-20" defer></script>
-    <script src="supabase-client.js?v=20261217-20" defer></script>
-    <script src="goal-targets.js?v=20261217-20" defer></script>
-    <script src="protein-quality.js?v=20261217-20" defer></script>
-    <script src="food-data-central.js?v=20261217-20" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261217-20" defer></script>
-    <script src="app.js?v=20261217-20" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261217-21">
+    <script src="supabase-config.js?v=20261217-21" defer></script>
+    <script src="username-utils.js?v=20261217-21" defer></script>
+    <script src="supabase-client.js?v=20261217-21" defer></script>
+    <script src="goal-targets.js?v=20261217-21" defer></script>
+    <script src="protein-quality.js?v=20261217-21" defer></script>
+    <script src="food-data-central.js?v=20261217-21" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261217-21" defer></script>
+    <script src="app.js?v=20261217-21" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -44,6 +44,7 @@
 
         <div class="main-tabs" role="tablist" aria-label="Main views">
           <button class="main-tab active" id="main-tab-today" type="button" role="tab" aria-selected="true" aria-controls="today-panel" data-main-tab="today">Today</button>
+          <button class="main-tab" id="main-tab-goals" type="button" role="tab" aria-selected="false" aria-controls="goals-panel" data-main-tab="goals">Goals</button>
           <button class="main-tab" id="main-tab-analytics" type="button" role="tab" aria-selected="false" aria-controls="analytics-panel" data-main-tab="analytics">Analytics</button>
           <button class="main-tab" id="main-tab-chatgpt" type="button" role="tab" aria-selected="false" aria-controls="chatgpt-panel" data-main-tab="chatgpt">ChatGPT</button>
         </div>
@@ -102,174 +103,8 @@
         </section>
         </div>
 
-        <section id="analytics-panel" class="analytics-panel" role="tabpanel" aria-labelledby="main-tab-analytics" data-main-panel="analytics" hidden>
-          <div class="analytics-heading">
-            <div>
-              <p class="eyebrow">YOUR PROGRESS</p>
-              <h2>Nutrition analytics</h2>
-              <p class="analytics-note" id="analytics-note">Week: last 7 days including today; Month: last 30 days; Lifetime: monthly averages. Today's chart line and average comparisons use your expected progress by now.</p>
-            </div>
-          </div>
-          <div class="analytics-controls">
-            <div class="range-tabs" role="tablist" aria-label="Analytics time range">
-              <button class="range-tab active" type="button" role="tab" aria-selected="true" data-analytics-range="week">Week</button>
-              <button class="range-tab" type="button" role="tab" aria-selected="false" data-analytics-range="month">Month</button>
-              <button class="range-tab" type="button" role="tab" aria-selected="false" data-analytics-range="lifetime">Lifetime</button>
-            </div>
-            <div class="metric-select-label"><span id="analytics-metric-label">Show</span>
-              <details class="metric-menu" id="analytics-metric">
-                <summary aria-labelledby="analytics-metric-label analytics-metric-selected"><span id="analytics-metric-selected">All nutrients</span></summary>
-                <fieldset class="metric-options">
-                  <legend class="sr-only">Show nutrient</legend>
-                  <label><input type="radio" name="analytics-metric" value="all" checked><span>All nutrients</span></label>
-                  <label><input type="radio" name="analytics-metric" value="calories"><span>Calories</span></label>
-                  <label><input type="radio" name="analytics-metric" value="protein"><span>Protein</span></label>
-                  <label><input type="radio" name="analytics-metric" value="carbs"><span>Carbohydrates</span></label>
-                  <label><input type="radio" name="analytics-metric" value="fat"><span>Fat</span></label>
-                </fieldset>
-              </details>
-            </div>
-          </div>
-          <div class="card chart-card">
-            <div class="chart-heading">
-              <h3 id="analytics-chart-title">Daily nutrition</h3>
-              <span class="chart-goal-key"><span aria-hidden="true"></span>Goal (today: by now)</span>
-            </div>
-            <div class="chart-legend" aria-label="Chart colors"><span class="legend-calories">Calories</span><span class="legend-protein">Protein</span><span class="legend-carbs">Carbs</span><span class="legend-fat">Fat</span></div>
-            <div class="chart-scroll">
-              <div class="analytics-chart" id="analytics-chart" role="img" aria-label="Nutrition progress chart"></div>
-            </div>
-          </div>
-          <div class="analytics-summary" id="analytics-summary" aria-live="polite"></div>
-          <div class="analytics-quality card" id="analytics-quality"></div>
-          <div class="analytics-advice card" id="analytics-advice" aria-live="polite"></div>
-        </section>
-
-        <section id="chatgpt-panel" class="main-panel" role="tabpanel" aria-labelledby="main-tab-chatgpt" data-main-panel="chatgpt" hidden>
-          <div class="card chatgpt-card">
-            <p class="eyebrow">YOUR NUTRITION SUMMARY</p>
-            <h2>Review before sharing</h2>
-            <p>This includes your saved date of birth, age, sex, height, weight, activity, training, weight goal, allergies and nutrition goals. Food summaries include names, amounts, nutrition and available ingredients; lifetime statistics contain totals only. Account details and login credentials are excluded.</p>
-            <p>This can contain sensitive health information. Review or edit it below. The button copies your text and opens ChatGPT; nothing is sent automatically. Paste and send it there only if you choose to share it with OpenAI. If copying fails, return here and copy the text manually.</p>
-            <div class="summary-options" role="group" aria-label="Summary period">
-              <button type="button" class="summary-option active" data-summary-scope="week" aria-pressed="true">Last 7 days</button>
-              <button type="button" class="summary-option" data-summary-scope="lifetime" aria-pressed="false">Lifetime totals</button>
-              <button type="button" class="summary-option" data-summary-scope="custom" aria-pressed="false">Choose dates</button>
-            </div>
-            <div class="summary-dates" id="summary-dates" hidden>
-              <label for="summary-start">From<input id="summary-start" type="date"></label>
-              <label for="summary-end">To<input id="summary-end" type="date"></label>
-            </div>
-            <p class="summary-hint">Date ranges include both dates and omit foods without a valid date. Changing the selection replaces your preview edits.</p>
-            <label for="analytics-copy-fallback">Summary to copy</label>
-            <textarea class="analytics-copy-fallback" id="analytics-copy-fallback" rows="14" spellcheck="false"></textarea>
-            <div class="account-actions">
-              <a class="button button-primary" id="copy-analytics-summary" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Copy &amp; open ChatGPT</a>
-              <button class="button button-secondary" id="refresh-chatgpt-summary" type="button">Refresh summary</button>
-            </div>
-            <p class="analytics-copy-status" id="analytics-copy-status" role="status" aria-live="polite"></p>
-          </div>
-        </section>
-
-        <section class="log-section" role="tabpanel" aria-labelledby="main-tab-today" data-main-panel="today">
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">YOUR FOOD</p>
-              <h2>Today's log <span class="food-count" id="food-count">0 items</span></h2>
-            </div>
-            <div class="add-actions">
-              <button class="button button-secondary" id="scan-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10M9 9v6m6-6v6"/></svg><span>Scan barcode</span></button>
-              <button class="button button-primary" id="add-food-button" type="button"><span class="plus">+</span><span>Add food</span></button>
-            </div>
-          </div>
-          <div class="food-list card" id="food-list" aria-live="polite"></div>
-          <p class="privacy-note"><span aria-hidden="true">🔒</span> Guest food logs stay on this device; signed-in logs sync to your private account.</p>
-        </section>
-      </main>
-      <footer><span>Small steps, <strong>better habits.</strong></span><span>MADE FOR YOUR EVERYDAY</span></footer>
-    </div>
-
-    <div class="modal-backdrop" id="allergen-alert-modal" hidden>
-      <section class="modal" role="alertdialog" aria-modal="true" aria-labelledby="allergen-alert-title" aria-describedby="allergen-alert-details allergen-alert-guidance">
-        <div class="modal-header">
-          <div><p class="eyebrow">ALLERGY WARNING</p><h2 id="allergen-alert-title">You are dead as fuuuck! SUpa kill!</h2></div>
-        </div>
-        <div class="allergy-warning"><strong id="allergen-alert-details"></strong></div>
-        <p id="allergen-alert-guidance">A food matching your selected allergies was added to your log. Check the package before eating. If you have symptoms of a severe allergic reaction, call emergency services immediately.</p>
-        <button class="button button-primary button-wide" type="button" data-close>Close</button>
-      </section>
-    </div>
-
-    <div class="modal-backdrop" id="food-modal" hidden>
-      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="food-modal-title">
-        <div class="modal-header">
-          <div><p class="eyebrow">FOOD DIARY</p><h2 id="food-modal-title">Add a food</h2></div>
-          <button class="icon-button close-button" type="button" data-close aria-label="Close dialog">×</button>
-        </div>
-        <form id="food-form">
-          <label>Food name<input name="name" required maxlength="100" placeholder="e.g. Greek yogurt"></label>
-          <label>Brand (optional)<input name="brand" maxlength="100" placeholder="e.g. Example Foods"></label>
-          <label>Ingredients (optional)<textarea name="ingredients" maxlength="2000" rows="2" placeholder="Paste the product ingredients to improve the protein estimate"></textarea></label>
-          <label>Protein quality estimate
-            <select name="proteinQuality">
-              <option value="auto">Estimate from product details</option>
-              <option value="complete">Complete/high-quality source</option>
-              <option value="low">Lower-quality or added amino acids</option>
-            </select>
-          </label>
-          <p class="form-note">Automatic estimates look for signals such as collagen, gelatin, or added free-form amino acids. Nutrition labels may not show enough detail, so you can adjust this.</p>
-          <div class="form-grid">
-            <label><span id="food-amount-label">Amount (g)</span><input name="amount" type="number" min="1" max="5000" step="1" value="100" required></label>
-            <label>Calories / 100 g<input name="calories" type="number" min="0" max="1000" step="0.1" placeholder="e.g. 120" required></label>
-          </div>
-          <div class="form-grid three">
-            <label>Protein / 100 g<input name="protein" type="number" min="0" max="100" step="0.1" placeholder="0" required></label>
-            <label>Carbs / 100 g<input name="carbs" type="number" min="0" max="100" step="0.1" placeholder="0" required></label>
-            <label>Fat / 100 g<input name="fat" type="number" min="0" max="100" step="0.1" placeholder="0" required></label>
-          </div>
-          <p class="form-note">Enter nutrition values per 100 g. We'll adjust them to your portion.</p>
-          <p class="form-error" id="food-form-error" role="alert"></p>
-          <button class="button button-primary button-wide" id="food-submit-button" type="submit">Add to today's log</button>
-        </form>
-      </section>
-    </div>
-
-    <div class="modal-backdrop" id="scanner-modal" hidden>
-      <section class="modal scanner-modal" role="dialog" aria-modal="true" aria-labelledby="scanner-modal-title">
-        <div class="modal-header">
-          <div><p class="eyebrow">QUICK ADD</p><h2 id="scanner-modal-title">Scan a barcode</h2></div>
-          <button class="icon-button close-button" type="button" data-close aria-label="Close dialog">×</button>
-        </div>
-        <p class="scanner-intro">Look up packaged food from Open Food Facts and USDA FoodData Central. Keep the barcode centered in the guide; if it looks blurry, move the phone slightly farther away.</p>
-        <div class="camera-frame" id="camera-frame">
-          <div id="camera-reader"></div>
-          <div class="camera-placeholder" id="camera-placeholder"><span class="camera-symbol" aria-hidden="true">▤</span><span id="camera-message">Your camera is ready when you are.</span></div>
-        </div>
-        <button class="button button-primary button-wide camera-start" id="camera-start" type="button">Open camera</button>
-        <div class="divider"><span>OR ENTER BARCODE</span></div>
-        <form id="barcode-form" class="barcode-form">
-          <label class="sr-only" for="barcode-input">Barcode number</label>
-          <input id="barcode-input" name="barcode" inputmode="numeric" autocomplete="off" pattern="[0-9]{8,14}" minlength="8" maxlength="14" placeholder="Type the numbers under the barcode" required>
-          <button class="button button-primary" type="submit">Look up</button>
-        </form>
-        <p class="form-error" id="barcode-error" role="alert"></p>
-        <div class="lookup-result" id="lookup-result" hidden></div>
-        <p class="form-note">Product data comes from public food databases and may be incomplete.</p>
-      </section>
-    </div>
-
-    <div class="modal-backdrop" id="settings-modal" hidden>
-      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
-        <div class="modal-header">
-          <div><p class="eyebrow">MAKE IT YOURS</p><h2 id="settings-modal-title">Settings</h2></div>
-          <button class="icon-button close-button" type="button" data-close aria-label="Close dialog">×</button>
-        </div>
-        <div class="settings-tabs" role="tablist" aria-label="Settings sections">
-          <button class="settings-tab active" id="settings-tab-goals" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-goals" data-settings-tab="goals">Goals</button>
-          <button class="settings-tab" id="settings-tab-appearance" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-appearance" data-settings-tab="appearance">Appearance</button>
-          <button class="settings-tab" id="settings-tab-account" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-account" data-settings-tab="account">Account</button>
-        </div>
-        <div class="settings-panel" id="settings-panel-goals" role="tabpanel" aria-labelledby="settings-tab-goals" data-settings-panel="goals">
+        <section id="goals-panel" class="main-panel" role="tabpanel" aria-labelledby="main-tab-goals" data-main-panel="goals" hidden>
+          <div class="settings-panel card goals-card">
           <form id="goals-form">
             <div class="goals-summary" id="goals-summary" aria-label="Daily goals">
               <div><span>Calories</span><strong id="summary-calories"></strong><small>kcal</small></div>
@@ -375,8 +210,177 @@
               </form>
             </div>
           </section>
+          </div>
+        </section>
+
+        <section id="analytics-panel" class="analytics-panel" role="tabpanel" aria-labelledby="main-tab-analytics" data-main-panel="analytics" hidden>
+          <div class="analytics-heading">
+            <div>
+              <p class="eyebrow">YOUR PROGRESS</p>
+              <h2>Nutrition analytics</h2>
+              <p class="analytics-note" id="analytics-note">Week: last 7 days including today; Month: last 30 days; Lifetime: monthly averages. Today's chart line and average comparisons use your expected progress by now.</p>
+            </div>
+          </div>
+          <div class="analytics-controls">
+            <div class="range-tabs" role="tablist" aria-label="Analytics time range">
+              <button class="range-tab active" type="button" role="tab" aria-selected="true" data-analytics-range="week">Week</button>
+              <button class="range-tab" type="button" role="tab" aria-selected="false" data-analytics-range="month">Month</button>
+              <button class="range-tab" type="button" role="tab" aria-selected="false" data-analytics-range="lifetime">Lifetime</button>
+            </div>
+            <div class="metric-select-label"><span id="analytics-metric-label">Show</span>
+              <details class="metric-menu" id="analytics-metric">
+                <summary aria-labelledby="analytics-metric-label analytics-metric-selected"><span id="analytics-metric-selected">All nutrients</span></summary>
+                <fieldset class="metric-options">
+                  <legend class="sr-only">Show nutrient</legend>
+                  <label><input type="radio" name="analytics-metric" value="all" checked><span>All nutrients</span></label>
+                  <label><input type="radio" name="analytics-metric" value="calories"><span>Calories</span></label>
+                  <label><input type="radio" name="analytics-metric" value="protein"><span>Protein</span></label>
+                  <label><input type="radio" name="analytics-metric" value="carbs"><span>Carbohydrates</span></label>
+                  <label><input type="radio" name="analytics-metric" value="fat"><span>Fat</span></label>
+                </fieldset>
+              </details>
+            </div>
+          </div>
+          <div class="card chart-card">
+            <div class="chart-heading">
+              <h3 id="analytics-chart-title">Daily nutrition</h3>
+              <span class="chart-goal-key"><span aria-hidden="true"></span>Goal (today: by now)</span>
+            </div>
+            <div class="chart-legend" aria-label="Chart colors"><span class="legend-calories">Calories</span><span class="legend-protein">Protein</span><span class="legend-carbs">Carbs</span><span class="legend-fat">Fat</span></div>
+            <div class="chart-scroll">
+              <div class="analytics-chart" id="analytics-chart" role="img" aria-label="Nutrition progress chart"></div>
+            </div>
+          </div>
+          <div class="analytics-summary" id="analytics-summary" aria-live="polite"></div>
+          <div class="analytics-quality card" id="analytics-quality"></div>
+          <div class="analytics-advice card" id="analytics-advice" aria-live="polite"></div>
+        </section>
+
+        <section id="chatgpt-panel" class="main-panel" role="tabpanel" aria-labelledby="main-tab-chatgpt" data-main-panel="chatgpt" hidden>
+          <div class="card chatgpt-card">
+            <p class="eyebrow">YOUR NUTRITION SUMMARY</p>
+            <h2>Review before sharing</h2>
+            <p>This includes your saved date of birth, age, sex, height, weight, activity, training, weight goal, allergies and nutrition goals. Food summaries include names, amounts, nutrition and available ingredients; lifetime statistics contain totals only. Account details and login credentials are excluded.</p>
+            <p>This can contain sensitive health information. Review or edit it below. The button copies your text and opens ChatGPT; nothing is sent automatically. Paste and send it there only if you choose to share it with OpenAI. If copying fails, return here and copy the text manually.</p>
+            <div class="summary-options" role="group" aria-label="Summary period">
+              <button type="button" class="summary-option" data-summary-scope="week" aria-pressed="false">Last 7 days</button>
+              <button type="button" class="summary-option" data-summary-scope="custom" aria-pressed="false">Choose dates</button>
+              <button type="button" class="summary-option" data-summary-scope="lifetime" aria-pressed="false">Lifetime Macro totals</button>
+            </div>
+            <div class="summary-dates" id="summary-dates" hidden>
+              <label for="summary-start">From<input id="summary-start" type="date"></label>
+              <label for="summary-end">To<input id="summary-end" type="date"></label>
+            </div>
+            <p class="summary-hint">Date ranges include both dates and omit foods without a valid date. Changing the selection replaces your preview edits.</p>
+            <div id="summary-result" hidden>
+              <label for="analytics-copy-fallback">Summary to copy</label>
+              <textarea class="analytics-copy-fallback" id="analytics-copy-fallback" rows="14" spellcheck="false"></textarea>
+              <div class="account-actions">
+                <a class="button button-primary" id="copy-analytics-summary" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Copy &amp; open ChatGPT</a>
+              </div>
+              <p class="analytics-copy-status" id="analytics-copy-status" role="status" aria-live="polite"></p>
+            </div>
+          </div>
+        </section>
+
+        <section class="log-section" role="tabpanel" aria-labelledby="main-tab-today" data-main-panel="today">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">YOUR FOOD</p>
+              <h2>Today's log <span class="food-count" id="food-count">0 items</span></h2>
+            </div>
+            <div class="add-actions">
+              <button class="button button-secondary" id="scan-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10M9 9v6m6-6v6"/></svg><span>Scan barcode</span></button>
+              <button class="button button-primary" id="add-food-button" type="button"><span class="plus">+</span><span>Add food</span></button>
+            </div>
+          </div>
+          <div class="food-list card" id="food-list" aria-live="polite"></div>
+          <p class="privacy-note"><span aria-hidden="true">🔒</span> Guest food logs stay on this device; signed-in logs sync to your private account.</p>
+        </section>
+      </main>
+      <footer><span>Small steps, <strong>better habits.</strong></span><span>MADE FOR YOUR EVERYDAY</span></footer>
+    </div>
+
+    <div class="modal-backdrop" id="allergen-alert-modal" hidden>
+      <section class="modal" role="alertdialog" aria-modal="true" aria-labelledby="allergen-alert-title" aria-describedby="allergen-alert-details allergen-alert-guidance">
+        <div class="modal-header">
+          <div><p class="eyebrow">ALLERGY WARNING</p><h2 id="allergen-alert-title">You are dead as fuuuck! SUpa kill!</h2></div>
         </div>
-        <div class="settings-panel" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" data-settings-panel="appearance" hidden>
+        <div class="allergy-warning"><strong id="allergen-alert-details"></strong></div>
+        <p id="allergen-alert-guidance">A food matching your selected allergies was added to your log. Check the package before eating. If you have symptoms of a severe allergic reaction, call emergency services immediately.</p>
+        <button class="button button-primary button-wide" type="button" data-close>Close</button>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="food-modal" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="food-modal-title">
+        <div class="modal-header">
+          <div><p class="eyebrow">FOOD DIARY</p><h2 id="food-modal-title">Add a food</h2></div>
+          <button class="icon-button close-button" type="button" data-close aria-label="Close dialog">×</button>
+        </div>
+        <form id="food-form">
+          <label>Food name<input name="name" required maxlength="100" placeholder="e.g. Greek yogurt"></label>
+          <label>Brand (optional)<input name="brand" maxlength="100" placeholder="e.g. Example Foods"></label>
+          <label>Ingredients (optional)<textarea name="ingredients" maxlength="2000" rows="2" placeholder="Paste the product ingredients to improve the protein estimate"></textarea></label>
+          <label>Protein quality estimate
+            <select name="proteinQuality">
+              <option value="auto">Estimate from product details</option>
+              <option value="complete">Complete/high-quality source</option>
+              <option value="low">Lower-quality or added amino acids</option>
+            </select>
+          </label>
+          <p class="form-note">Automatic estimates look for signals such as collagen, gelatin, or added free-form amino acids. Nutrition labels may not show enough detail, so you can adjust this.</p>
+          <div class="form-grid">
+            <label><span id="food-amount-label">Amount (g)</span><input name="amount" type="number" min="1" max="5000" step="1" value="100" required></label>
+            <label>Calories / 100 g<input name="calories" type="number" min="0" max="1000" step="0.1" placeholder="e.g. 120" required></label>
+          </div>
+          <div class="form-grid three">
+            <label>Protein / 100 g<input name="protein" type="number" min="0" max="100" step="0.1" placeholder="0" required></label>
+            <label>Carbs / 100 g<input name="carbs" type="number" min="0" max="100" step="0.1" placeholder="0" required></label>
+            <label>Fat / 100 g<input name="fat" type="number" min="0" max="100" step="0.1" placeholder="0" required></label>
+          </div>
+          <p class="form-note">Enter nutrition values per 100 g. We'll adjust them to your portion.</p>
+          <p class="form-error" id="food-form-error" role="alert"></p>
+          <button class="button button-primary button-wide" id="food-submit-button" type="submit">Add to today's log</button>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="scanner-modal" hidden>
+      <section class="modal scanner-modal" role="dialog" aria-modal="true" aria-labelledby="scanner-modal-title">
+        <div class="modal-header">
+          <div><p class="eyebrow">QUICK ADD</p><h2 id="scanner-modal-title">Scan a barcode</h2></div>
+          <button class="icon-button close-button" type="button" data-close aria-label="Close dialog">×</button>
+        </div>
+        <p class="scanner-intro">Look up packaged food from Open Food Facts and USDA FoodData Central. Keep the barcode centered in the guide; if it looks blurry, move the phone slightly farther away.</p>
+        <div class="camera-frame" id="camera-frame">
+          <div id="camera-reader"></div>
+          <div class="camera-placeholder" id="camera-placeholder"><span class="camera-symbol" aria-hidden="true">▤</span><span id="camera-message">Your camera is ready when you are.</span></div>
+        </div>
+        <button class="button button-primary button-wide camera-start" id="camera-start" type="button">Open camera</button>
+        <div class="divider"><span>OR ENTER BARCODE</span></div>
+        <form id="barcode-form" class="barcode-form">
+          <label class="sr-only" for="barcode-input">Barcode number</label>
+          <input id="barcode-input" name="barcode" inputmode="numeric" autocomplete="off" pattern="[0-9]{8,14}" minlength="8" maxlength="14" placeholder="Type the numbers under the barcode" required>
+          <button class="button button-primary" type="submit">Look up</button>
+        </form>
+        <p class="form-error" id="barcode-error" role="alert"></p>
+        <div class="lookup-result" id="lookup-result" hidden></div>
+        <p class="form-note">Product data comes from public food databases and may be incomplete.</p>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="settings-modal" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+        <div class="modal-header">
+          <div><p class="eyebrow">MAKE IT YOURS</p><h2 id="settings-modal-title">Settings</h2></div>
+          <button class="icon-button close-button" type="button" data-close aria-label="Close dialog">×</button>
+        </div>
+        <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+          <button class="settings-tab active" id="settings-tab-appearance" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-appearance" data-settings-tab="appearance">Appearance</button>
+          <button class="settings-tab" id="settings-tab-account" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-account" data-settings-tab="account">Account</button>
+        </div>
+        <div class="settings-panel" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" data-settings-panel="appearance">
           <fieldset class="theme-choices" id="theme-choices">
             <legend>Appearance</legend>
             <label class="theme-choice"><input id="theme-light" type="radio" name="theme" value="light"><span>Black &amp; orange</span></label>

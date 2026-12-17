@@ -103,6 +103,36 @@ test("saving edited daily goals locks the form", () => {
   assert.equal(app.get("goals-fields").disabled, true);
 });
 
+test("the Goals main tab opens the goal editor and resumes sync when leaving", () => {
+  const app = createApp();
+  const tabs = ["today", "goals", "analytics", "chatgpt"].map((name) => ({
+    dataset: { mainTab: name }, classList: { toggle() {} }, setAttribute() {},
+    addEventListener(type, handler) { this[type] = handler; },
+  }));
+  const panels = ["today", "goals", "analytics", "chatgpt"].map((name) => {
+    const panel = app.get(`${name}-panel`);
+    panel.dataset = { mainPanel: name };
+    panel.hidden = name !== "today";
+    return panel;
+  });
+  app.context.document.querySelectorAll = (selector) => selector === "[data-main-tab]" ? tabs : panels;
+  vm.runInContext(`resetGoalsForm = () => { globalThis.resetCalled = true; };
+    renderGoalSetupForm = () => { globalThis.profileRendered = true; };
+    refreshAccountInBackground = () => { globalThis.refreshCalled = true; };`, app.context);
+  const source = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
+  const start = source.indexOf('document.querySelectorAll("[data-main-tab]")');
+  const end = source.indexOf('document.querySelectorAll("[data-analytics-range]")', start);
+  vm.runInContext(source.slice(start, end), app.context);
+  tabs[1].click();
+  assert.equal(app.get("goals-panel").hidden, false);
+  assert.equal(app.get("today-panel").hidden, true);
+  assert.equal(app.context.resetCalled, true);
+  assert.equal(app.context.profileRendered, true);
+  tabs[0].click();
+  assert.equal(app.get("goals-panel").hidden, true);
+  assert.equal(app.context.refreshCalled, true);
+});
+
 test("theme preferences survive initialization and legacy dark migrates safely", () => {
   const app = createApp();
   for (const theme of ["light", "dark", "gray", "girly"]) {

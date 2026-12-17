@@ -31,7 +31,7 @@ function createAccountApp({ cache, info, guest, remote, get = async () => remote
     document: {
       getElementById: (id) => {
         if (!elements.has(id)) elements.set(id, { hidden: false, textContent: "", classList: { toggle() {} } });
-        if (id === "settings-modal" && !("initialized" in elements.get(id))) {
+        if (["settings-modal", "goals-panel"].includes(id) && !("initialized" in elements.get(id))) {
           elements.get(id).hidden = true;
           elements.get(id).initialized = true;
         }
@@ -159,6 +159,34 @@ test("account refresh waits while settings are open to protect unsaved edits", a
   await vm.runInContext("queueAccountRefresh()", app.context);
   assert.equal(vm.runInContext("state.goals.calories", app.context), 2000);
   app.elements.get("settings-modal").hidden = true;
+  await vm.runInContext("queueAccountRefresh()", app.context);
+  assert.equal(vm.runInContext("state.goals.calories", app.context), 1800);
+});
+
+test("account refresh waits while the Goals tab is open, including an in-flight refresh", async () => {
+  let release;
+  let wait = false;
+  let remote = { revision: "first", entries: [], goals: { calories: 2000 }, profile: null };
+  const app = createAccountApp({ get: async () => {
+    if (wait) await new Promise((resolve) => { release = resolve; });
+    return remote;
+  } });
+  await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context);
+  remote = { revision: "second", entries: [], goals: { calories: 1800 }, profile: null };
+  vm.runInContext('byId("goals-panel")', app.context);
+  app.elements.get("goals-panel").hidden = false;
+  await vm.runInContext("queueAccountRefresh()", app.context);
+  assert.equal(vm.runInContext("state.goals.calories", app.context), 2000);
+  app.elements.get("goals-panel").hidden = true;
+  wait = true;
+  const refresh = vm.runInContext("queueAccountRefresh()", app.context);
+  await new Promise((resolve) => setImmediate(resolve));
+  app.elements.get("goals-panel").hidden = false;
+  release();
+  await refresh;
+  assert.equal(vm.runInContext("state.goals.calories", app.context), 2000);
+  app.elements.get("goals-panel").hidden = true;
+  wait = false;
   await vm.runInContext("queueAccountRefresh()", app.context);
   assert.equal(vm.runInContext("state.goals.calories", app.context), 1800);
 });
