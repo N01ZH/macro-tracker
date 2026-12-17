@@ -219,8 +219,8 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 .legend-carbs, .chart-bar-carbs { --chart-color: #eee3cb; }
 .legend-fat, .chart-bar-fat { --chart-color: #a7a5a0; }
 .chart-scroll { overflow-x: auto; }
-.analytics-chart { display: flex; align-items: flex-end; gap: 8px; min-height: 206px; min-width: max-content; padding: 0 0 4px; }
-.chart-column { display: grid; grid-template-rows: 18px 150px 20px; justify-items: center; gap: 4px; width: 42px; }
+.analytics-chart { display: flex; align-items: flex-end; gap: 8px; width: 100%; min-height: 206px; min-width: max-content; padding: 0 0 4px; }
+.chart-column { display: grid; flex: 1 0 42px; grid-template-rows: 18px 150px 20px; justify-items: center; gap: 4px; }
 .chart-value { color: #69766d; font-size: 9px; white-space: nowrap; }
 .chart-plot { position: relative; align-self: stretch; width: 100%; border-bottom: 1px solid #e9ece7; background: linear-gradient(#f9faf8, #fff); }
 .chart-goal-line { position: absolute; right: 0; left: 0; border-top: 1px dashed #d69a4d; }
@@ -441,6 +441,7 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
   .metric-select-label select { flex: 1; }
   .analytics-quality { flex-direction: column; gap: 5px; }
   .chart-card { padding: 15px 12px 12px; }
+  .chart-column { flex-basis: 30px; }
   footer { margin-top: 35px; }
 }
 @media (max-width: 390px) {

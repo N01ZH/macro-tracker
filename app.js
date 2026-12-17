@@ -81,6 +81,19 @@ function serializedState() {
   return JSON.stringify({ ...state, entries: [...localPastEntries, ...state.entries] });
 }
 
+function downloadDeviceData() {
+  const blob = new Blob([JSON.stringify(JSON.parse(serializedState()), null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `macrotracker-device-data-${state.date}.json`;
+  try {
+    link.click();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+}
+
 function rolloverDate() {
   const today = getLocalDateKey(new Date());
   if (state.date === today) return false;
@@ -142,6 +155,46 @@ function queueAccountSync() {
   const operation = cloudSyncChain.then(syncAccountNow);
   cloudSyncChain = operation.catch(() => {});
   return operation;
+}
+
+function queueAccountRefresh() {
+  const operation = cloudSyncChain.then(refreshAccountNow);
+  cloudSyncChain = operation.catch(() => {});
+  return operation;
+}
+
+async function refreshAccountNow() {
+  if (!currentUser || !cloudSyncReady || !syncInfo || syncInfo.dirty) return;
+  const userId = currentUser.id;
+  const generation = activationGeneration;
+  const startingEditCount = editCount;
+  const storageKey = activeStorageKey;
+  const storedState = localStorage.getItem(storageKey);
+  const storedSync = localStorage.getItem(`${storageKey}.sync`);
+  if (loadSyncInfo().dirty) return;
+  const remoteData = await window.MacroMateSupabase.getUserData(userId);
+  if (generation !== activationGeneration || currentUser?.id !== userId || !cloudSyncReady
+    || syncInfo.dirty || editCount !== startingEditCount || activeStorageKey !== storageKey
+    || storedState !== localStorage.getItem(storageKey)
+    || storedSync !== localStorage.getItem(`${storageKey}.sync`)) return;
+  if (!remoteData) throw new Error("Account data was not found. Your local data has been preserved.");
+  applyState(remoteData);
+  cloudPastEntries = (remoteData.entries || []).filter((entry) => entry.date !== state.date);
+  localPastEntries = cloudPastEntries;
+  syncInfo.revision = remoteData.revision;
+  persistActiveState();
+  persistSyncInfo();
+  render();
+  renderGoalSetupForm();
+  byId("sync-status").textContent = "Your data syncs to your account.";
+}
+
+function refreshAccountInBackground() {
+  if (!currentUser || !cloudSyncReady || syncInfo?.dirty) return;
+  queueAccountRefresh().catch((error) => {
+    console.error("Could not refresh MacroTracker account data:", error);
+    byId("sync-status").textContent = "Couldn't refresh account data. Your device data is safe; check your connection.";
+  });
 }
 
 async function syncAccountNow() {
@@ -463,12 +516,20 @@ function renderAnalytics() {
   const accountStart = createdAt && !Number.isNaN(createdAt.getTime()) && createdAt <= new Date()
     ? createdAt : earliest;
   const firstDay = new Date(accountStart.getFullYear(), accountStart.getMonth(), accountStart.getDate());
+  const completedWeekStart = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 7);
+  const hasCompletedWeekLog = entries.some((entry) => {
+    const date = dateFromKey(entry.date);
+    return date && date >= firstDay && date >= completedWeekStart && entry.date < todayKey;
+  });
+  const end = analyticsRange === "week" && hasCompletedWeekLog
+    ? new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
+    : today;
   const daysBack = analyticsRange === "week" ? 6 : 29;
-  const rollingStart = new Date(today.getFullYear(), today.getMonth(), today.getDate() - daysBack);
+  const rollingStart = new Date(end.getFullYear(), end.getMonth(), end.getDate() - daysBack);
   const start = analyticsRange === "lifetime"
     ? firstDay
     : new Date(Math.max(firstDay.getTime(), rollingStart.getTime()));
-  const endKey = todayKey;
+  const endKey = keyFromDate(end);
   const totalsByDate = new Map();
   for (const entry of entries) {
     const date = dateFromKey(entry.date);
@@ -513,7 +574,7 @@ function renderAnalytics() {
     chartTitle = `Monthly average ${analyticsMetric === "all" ? "nutrition" : ANALYTICS_METRICS[analyticsMetric].label.toLowerCase()}`;
   } else {
     chartRecords = [];
-    for (let date = new Date(start); date <= today; date.setDate(date.getDate() + 1)) {
+    for (let date = new Date(start); date <= end; date.setDate(date.getDate() + 1)) {
       const key = keyFromDate(date);
       const totals = totalsByDate.get(key);
       chartRecords.push({
@@ -1282,6 +1343,15 @@ byId("retry-sync-button").addEventListener("click", async () => {
   }
 });
 
+byId("download-device-data-button").addEventListener("click", () => {
+  try {
+    downloadDeviceData();
+  } catch (error) {
+    console.error("Could not export device data:", error);
+    setAccountMessage("Couldn't download device data. Your food log is still on this device.", true);
+  }
+});
+
 byId("signout-button").addEventListener("click", async () => {
   const button = byId("signout-button");
   button.disabled = true;
@@ -1427,11 +1497,20 @@ byId("analytics-metric").addEventListener("change", (event) => {
   renderAnalytics();
 });
 
-window.addEventListener("focus", refreshDate);
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) refreshDate();
+window.addEventListener("focus", () => {
+  refreshDate();
+  refreshAccountInBackground();
 });
-setInterval(refreshDate, 60_000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    refreshDate();
+    refreshAccountInBackground();
+  }
+});
+setInterval(() => {
+  refreshDate();
+  if (!document.hidden) refreshAccountInBackground();
+}, 15_000);
 
 initializeTheme();
 renderAccountPanel();

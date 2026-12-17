@@ -68,6 +68,85 @@ test("a clean stale cache does not restore an entry deleted on another device", 
   assert.equal(app.writes.length, 0);
 });
 
+test("refresh pulls another session's food and goals without writing them back", async () => {
+  let remote = { revision: "first", entries: [], goals: { calories: 2000 }, profile: null };
+  const app = createAccountApp({ get: async () => remote });
+  await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context);
+  remote = { revision: "second", entries: [{ id: "food", date: app.date }], goals: { calories: 1800 }, profile: null };
+  await vm.runInContext("queueAccountRefresh()", app.context);
+  assert.equal(vm.runInContext("state.entries[0].id", app.context), "food");
+  assert.equal(vm.runInContext("state.goals.calories", app.context), 1800);
+  assert.equal(vm.runInContext("syncInfo.revision", app.context), "second");
+  assert.equal(app.writes.length, 0);
+});
+
+test("refresh preserves local edits made while account data is loading", async () => {
+  let release;
+  let remote = { revision: "first", entries: [], goals: {}, profile: null };
+  let wait = false;
+  const app = createAccountApp({
+    get: async () => {
+      if (wait) await new Promise((resolve) => { release = resolve; });
+      return remote;
+    },
+  });
+  await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context);
+  remote = { revision: "second", entries: [{ id: "remote", date: app.date }], goals: {}, profile: null };
+  wait = true;
+  const refresh = vm.runInContext("queueAccountRefresh()", app.context);
+  await new Promise((resolve) => setImmediate(resolve));
+  vm.runInContext('state.entries = [{ id: "local", date: state.date }]; saveState(); clearTimeout(cloudSyncTimer)', app.context);
+  release();
+  await refresh;
+  assert.equal(vm.runInContext("state.entries[0].id", app.context), "local");
+  assert.equal(vm.runInContext("syncInfo.dirty", app.context), true);
+  assert.equal(vm.runInContext("syncInfo.revision", app.context), "first");
+});
+
+test("refresh does not overwrite another tab's pending local changes", async () => {
+  let reads = 0;
+  const app = createAccountApp({ get: async () => { reads++; return { revision: "first", entries: [], goals: {}, profile: null }; } });
+  await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context);
+  app.stored.set("macromate.v1.account.user-1.sync", JSON.stringify({ revision: "first", dirty: true }));
+  await vm.runInContext("queueAccountRefresh()", app.context);
+  assert.equal(reads, 1);
+  assert.equal(JSON.parse(app.stored.get("macromate.v1.account.user-1.sync")).dirty, true);
+});
+
+test("refresh preserves local data if the remote account row disappears", async () => {
+  let remote = { revision: "first", entries: [], goals: { calories: 1800 }, profile: null };
+  const app = createAccountApp({ get: async () => remote });
+  await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context);
+  remote = null;
+  await assert.rejects(vm.runInContext("queueAccountRefresh()", app.context), /local data has been preserved/);
+  assert.equal(vm.runInContext("state.goals.calories", app.context), 1800);
+  assert.equal(vm.runInContext("syncInfo.revision", app.context), "first");
+});
+
+test("device backup exports local logs and goals without account tokens", () => {
+  const app = createAccountApp({});
+  const link = { click() { this.clicked = true; } };
+  let contents;
+  app.context.Blob = class {
+    constructor(parts) { contents = parts.join(""); }
+  };
+  app.context.URL = { createObjectURL: () => "blob:backup", revokeObjectURL() {} };
+  app.context.document.createElement = () => link;
+  app.context.setTimeout = () => 1;
+  vm.runInContext(`
+    state.goals.calories = 1800;
+    state.entries = [{ id: "local", date: state.date }];
+    localPastEntries = [{ id: "past", date: "2000-01-01" }];
+    currentUser = { id: "user-1", access_token: "do-not-export" };
+    downloadDeviceData();`, app.context);
+  const backup = JSON.parse(contents);
+  assert.equal(backup.goals.calories, 1800);
+  assert.deepEqual(backup.entries.map((entry) => entry.id), ["past", "local"]);
+  assert.doesNotMatch(contents, /do-not-export/);
+  assert.equal(link.clicked, true);
+  assert.match(link.download, /^macrotracker-device-data-/);
+});
+
 test("keeps unsynced local edits and pauses when the remote revision changed", async () => {
   const today = new Date();
   const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;

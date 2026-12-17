@@ -53,7 +53,7 @@ test("analytics compares average logged-day intake with goals and flags estimate
       calories: 100, protein: 80, carbs: 10, fat: 1, proteinQualityOverride: "low" }];
     localPastEntries = [{ id: "yesterday", date: "${yesterdayKey}", name: "Whey shake", amount: 100,
       calories: 120, protein: 120, carbs: 8, fat: 2, proteinQualityOverride: "complete" }];
-    analyticsRange = "week";
+    analyticsRange = "month";
     analyticsMetric = "protein";
     renderAnalytics();`, app.context);
 
@@ -118,4 +118,46 @@ test("an account with no logs still shows its start day", () => {
   const chart = app.elements.get("analytics-chart").innerHTML;
   assert.equal((chart.match(/class="chart-column"/g) || []).length, 1);
   assert.match(chart, /no log/);
+});
+
+test("weekly chart and averages exclude today when a completed day is logged", () => {
+  const app = createAnalyticsApp();
+  const today = new Date();
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  app.context.yesterdayKey = localDateKey(yesterday);
+  vm.runInContext(`
+    state.goals.protein = 100;
+    state.entries = [{ id: "today", date: state.date, protein: 10, calories: 0, carbs: 0, fat: 0, proteinQualityOverride: "low" }];
+    localPastEntries = [{ id: "yesterday", date: yesterdayKey, protein: 120, calories: 0, carbs: 0, fat: 0, proteinQualityOverride: "complete" }];
+    renderAnalytics();`, app.context);
+  const chart = app.elements.get("analytics-chart").innerHTML;
+  assert.match(chart, /Protein: 120%/);
+  assert.doesNotMatch(chart, /Protein: 10%/);
+  assert.match(app.elements.get("analytics-summary").innerHTML, /\+20% over goal/);
+  assert.match(app.elements.get("analytics-quality").innerHTML, /0 g flagged/);
+});
+
+test("weekly chart includes today when it is the only logged day", () => {
+  const app = createAnalyticsApp();
+  vm.runInContext(`
+    state.goals.protein = 100;
+    state.entries = [{ id: "today", date: state.date, protein: 10, calories: 0, carbs: 0, fat: 0 }];
+    renderAnalytics();`, app.context);
+  assert.match(app.elements.get("analytics-chart").innerHTML, /Protein: 10%/);
+  assert.match(app.elements.get("analytics-summary").innerHTML, /-90% under goal/);
+});
+
+test("weekly view includes the seventh completed day and excludes today", () => {
+  const app = createAnalyticsApp();
+  const today = new Date();
+  app.context.weekAgo = localDateKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 7));
+  vm.runInContext(`
+    currentUser = { id: "account", created_at: "2000-01-01T12:00:00Z" };
+    localPastEntries = [{ id: "last-week", date: weekAgo, protein: 100, calories: 0, carbs: 0, fat: 0 }];
+    state.entries = [{ id: "today", date: state.date, protein: 10, calories: 0, carbs: 0, fat: 0 }];
+    renderAnalytics();`, app.context);
+  const chart = app.elements.get("analytics-chart").innerHTML;
+  assert.equal((chart.match(/class="chart-column"/g) || []).length, 7);
+  assert.doesNotMatch(chart, /Protein: 7%/);
+  assert.match(app.elements.get("analytics-summary").innerHTML, /100 g/);
 });
