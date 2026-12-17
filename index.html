@@ -7,19 +7,19 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261217-37">
-    <script src="supabase-config.js?v=20261217-37" defer></script>
-    <script src="username-utils.js?v=20261217-37" defer></script>
-    <script src="supabase-client.js?v=20261217-37" defer></script>
-    <script src="goal-targets.js?v=20261217-37" defer></script>
-    <script src="protein-quality.js?v=20261217-37" defer></script>
-    <script src="food-data-central.js?v=20261217-37" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261217-37" defer></script>
-    <script src="app.js?v=20261217-37" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261217-38">
+    <script src="supabase-config.js?v=20261217-38" defer></script>
+    <script src="username-utils.js?v=20261217-38" defer></script>
+    <script src="supabase-client.js?v=20261217-38" defer></script>
+    <script src="goal-targets.js?v=20261217-38" defer></script>
+    <script src="protein-quality.js?v=20261217-38" defer></script>
+    <script src="food-data-central.js?v=20261217-38" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261217-38" defer></script>
+    <script src="app.js?v=20261217-38" defer></script>
   </head>
   <body>
     <div class="black-pattern theme-art" aria-hidden="true">
-      <svg class="theme-art-side theme-art-left" viewBox="0 0 160 900" preserveAspectRatio="none" focusable="false" xmlns="http://www.w3.org/2000/svg">
+      <svg class="theme-art-side theme-art-left" viewBox="0 0 160 900" preserveAspectRatio="xMidYMid meet" focusable="false" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <g id="art-rifle">
             <path d="M2 18h18l10-7h20l5 4h28l3-4h6v4h12v4H91l-2 5H64l-2 5h-9l3-5H44l-4 6h-8l3-6H23l-9 7H2l7-9H2z"/>
@@ -32,19 +32,17 @@
             <path d="M68 34l9 3c5-2 8 3 5 6 1 5-5 7-8 4l-10-4"/>
           </g>
           <g id="art-dragon">
-            <path d="M61 75C18 98 18 145 77 163s66 56 11 77C25 264 21 305 80 325s58 57 3 79C25 427 22 470 78 491c45 17 50 51 9 73-43 23-38 62-4 79"/>
-            <path d="M69 87C43 106 43 131 88 146c70 24 77 76 9 106-45 19-46 43-6 58 74 28 73 82 1 111-40 16-43 42-5 56 58 23 63 68 13 99-26 16-28 37-10 51"/>
+            <path d="M61 89C38 133 39 188 57 230c18 44 48 78 48 128 0 52-30 93-38 143-9 49 1 98 21 144"/>
+            <path d="M78 93c-17 42-16 87 0 126 21 49 47 86 46 139-1 55-30 99-39 148-8 43-1 87 15 128"/>
             <path d="M56 79l-9-14 12 2-2-16 12 9 7-17 5 17 14-7-4 16 12 4-11 8-1 12-13-5-10 8-4-10-12 1z"/>
             <path d="M66 70l-8-18-8-4m33 13 7-18 9-3M70 77l3 1m12-1 3-1M68 86c-15 2-23 8-29 17m49-17c15 2 25 8 32 17M71 91l8 3 9-4"/>
             <path d="M58 67l-11-8-2-12 11 8-5-18 13 12 3 11m20 1 4-13 13-13-5 18 12-9-3 15-12 10"/>
             <path d="M64 72l10 4-3 4-8-4m24-4-10 4 3 4 8-4M65 85l7-1 6 3 7-3 8 1-3 12-5-4-4 5-4-5-4 5-3-5-6 4z"/>
             <path d="M61 91c-10 0-19 4-28 1m29 3c-11 5-19 12-22 22m51-26c10-1 19 2 28-2m-27 6c11 4 19 11 23 21M73 87l1 1m8-1 1-1"/>
-            <path d="M47 151c-13 2-23 10-25 21l8-5-1 11 9-6 2 9 6-12 12-4m45 82c13 3 22 11 24 22l-8-5 1 11-9-6-2 9-6-12-11-4"/>
-            <path d="M47 317c-13 2-23 10-25 21l8-5-1 11 9-6 2 9 6-12 12-4m45 82c13 3 22 11 24 22l-8-5 1 11-9-6-2 9-6-12-11-4"/>
-            <path d="M48 482c-13 2-23 10-25 21l8-5-1 11 9-6 2 9 6-12 12-4m43 82c13 3 22 11 24 22l-8-5 1 11-9-6-2 9-6-12-11-4"/>
-            <path d="M51 118l10 4-3 5 10 3-3 5 10 3-2 5m27 28 9 4-4 5 9 4-4 5 8 4-5 5M52 283l10 4-3 5 10 3-3 5 10 3-2 5m27 28 9 4-4 5 9 4-4 5 8 4-5 5M53 449l10 4-3 5 10 3-3 5 10 3-2 5m25 28 9 4-4 5 9 4-4 5 8 4-5 5"/>
-            <path d="M48 107l-9-7 2 12m6 22-12 1 10 8m64 18 9-9-2 14m6 24 12-2-8 10M48 270l-10-7 3 12m7 23-12 2 12 8m61 22 9-9-2 14m-1 25 11 1-10 8M48 436l-10-7 2 13m10 22-10 3 11 7m54 23 9-8-2 13m-4 26 11 2-11 8"/>
-            <path d="M55 115l7 5m-4 10 8 5m11 10 8 4m15 19 8 5m-3 12 8 5m-4 13 8 4M58 278l8 5m-5 10 8 5m10 10 8 4m14 21 8 5m-5 12 8 5m-5 13 7 4M58 445l8 5m-4 10 8 5m10 9 8 4m12 21 8 5m-5 12 8 5"/>
+            <path d="M47 155c-12 2-21 10-23 21l8-5-1 10 8-5 3 8 5-11 9-4m51 156c12 3 21 11 22 22l-8-5v10l-8-6-3 9-5-11-9-5"/>
+            <path d="M72 472c-12 3-21 11-23 22l8-5-1 10 8-5 3 8 5-11 9-4m-5 96c12 3 20 11 22 21l-8-5v10l-8-5-3 8-5-11-8-4"/>
+            <path d="M51 118l9 5-4 7 9 4-4 7 9 4m-18 13 9 5-4 7 9 4-3 7 9 4m-15 13 9 5-3 7 9 4-3 7 9 4m-8 23 10 4-3 7 10 4-3 7 9 4m-4 25 10 3-2 7 10 4-2 7 9 3m-12 40 9 4-3 7 9 4-3 7 8 4m-18 31 9 4-4 7 9 4-4 7 8 4m-19 34 9 4-4 7 9 4-4 7 8 4m-14 38 9 4-3 7 9 4-3 7 8 4"/>
+            <path d="M51 119l-9-7 2 12m1 22-10 1 10 8m9 52-10 1 11 8m22 53-10 2 12 7m38 65 10-8-3 13m-8 56 11-5-5 11m-23 50 11-5-5 11m-25 51-10 1 10 8m-6 49-10 2 11 7"/>
             <path d="M85 643l-11 16 16-5 6 14 4-17 15 2-13-11"/>
           </g>
         </defs>
@@ -69,9 +67,9 @@
         </defs>
         <rect width="100%" height="100%" fill="url(#black-scatter)"/>
       </svg>
-      <svg class="theme-art-side theme-art-right" viewBox="0 0 160 900" preserveAspectRatio="none" focusable="false" xmlns="http://www.w3.org/2000/svg">
+      <svg class="theme-art-side theme-art-right" viewBox="0 0 160 900" preserveAspectRatio="xMidYMid meet" focusable="false" xmlns="http://www.w3.org/2000/svg">
         <g class="theme-art-lines">
-          <use href="#art-dragon" transform="translate(158 35) scale(-.9 1.05)"/>
+          <use href="#art-dragon" transform="translate(160 35) scale(-1 1)"/>
           <use href="#art-steak" transform="translate(66 14) rotate(15) scale(.72)"/>
           <use href="#art-rifle" transform="translate(48 780) rotate(14) scale(.75)"/>
           <use href="#art-steak" transform="translate(5 827) rotate(-20) scale(.5)"/>
@@ -146,11 +144,32 @@
           <span class="brand-mark" aria-hidden="true">M</span>
           <span>Macro<span class="brand-light">Tracker</span></span>
         </a>
+        <div class="header-dragon" aria-hidden="true">
+          <svg class="header-dragon-head" viewBox="0 0 120 80" focusable="false">
+            <path d="M110 27c-12 0-18-7-29-9L68 6l1 11-14-7 6 12c-8 0-15 3-21 8l-17 2-11 8 16 2-14 9 16 2 9-5 8 9 15-3 8 8 7-9c13 3 23 0 33-5"/>
+            <path d="M14 40l12 1 5 5-6 5-12 1m16-9 5 1-3 4m4-3 5 1-2 4m5-5 4 1-2 4M36 32l-7-7 11 3 4-8 5 7"/>
+            <path d="M47 34l14-4-5 7-9 1zm8 1h2m5-9 5 4m-23 11c7-2 11-1 16 2m-22 2c-10 3-17 3-25 1m32 3c-9 7-17 10-26 10"/>
+            <path d="M65 22l9-10-1 12 10-8-3 13 11-5-5 11m-23 9 9 4-5 5 10-1-2 7 10-5m0-16 8-4m-6 10 9-4m-5 10 8-3"/>
+            <path d="M82 18l7-10-1 12 11-5-5 12m-5 25 5 9 3-8 8 6-1-9m-29-15 4 2m-3 4 5 2m3-8 4 2"/>
+            <circle cx="21" cy="38" r="1"/>
+          </svg>
+          <svg class="header-dragon-body" viewBox="0 0 400 80" preserveAspectRatio="none" focusable="false">
+            <path d="M0 27C60 3 110 9 160 30s91 22 137 0 72-20 103-8M0 48c59-23 107-18 153 1s96 20 145-1 73-18 102-8"/>
+            <path d="M28 18l8 7 8-12 7 10 9-10 7 9 9-7 7 10m53-5 7 9 8-8 6 10 9-6 5 10 9-5m57 8 7 8 8-10 7 8 8-10 7 7 9-9m46-6 8 8 8-9 7 8"/>
+            <path d="M22 30l7 7-3 4m16-14 7 7-3 4m16-12 7 7-3 4m17-10 7 7-3 4m19-8 7 7-3 4m20-5 7 7-3 4m20-3 7 7-3 4m20-4 7 7-3 4m20-8 7 7-3 4m19-11 7 7-3 4m18-13 7 7-3 4m17-14 7 7-3 4m18-10 7 7-3 4"/>
+          </svg>
+        </div>
         <div class="topbar-right">
           <span class="today-label" id="today-label"></span>
-          <button class="icon-button settings-button" id="settings-button" type="button" aria-label="Open settings">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a7.8 7.8 0 0 1-1.6.9l-.3 1.8h-2.8l-.3-1.8a7.8 7.8 0 0 1-1.6-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.9l-1.4-1.1 1.4-2.4 1.7.7a7.8 7.8 0 0 1 1.6-.9l.3-1.8h2.8l.3 1.8a7.8 7.8 0 0 1 1.6.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.8Z"/></svg>
-          </button>
+          <span class="settings-wrap">
+            <svg class="header-dragon-tail" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+              <path d="M2 23C7 8 19 4 32 5c15 0 27 11 27 26 0 14-10 26-24 28-12 2-23-4-28-14M5 29C9 16 19 11 32 11c11 0 21 9 21 20 0 11-8 20-19 22-8 1-16-2-21-9"/>
+              <path d="M7 45 2 39l1 10-1 8 8-5 7 2-4-10zM15 12l4 4m7-7 2 4m10-4-1 4m12 1-3 3m10 6-4 2m5 10-4-1m0 12-4-2m-4 9-2-4m-11 7v-4"/>
+            </svg>
+            <button class="icon-button settings-button" id="settings-button" type="button" aria-label="Open settings">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a7.8 7.8 0 0 1-1.6.9l-.3 1.8h-2.8l-.3-1.8a7.8 7.8 0 0 1-1.6-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.9l-1.4-1.1 1.4-2.4 1.7.7a7.8 7.8 0 0 1 1.6-.9l.3-1.8h2.8l.3 1.8a7.8 7.8 0 0 1 1.6.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.8Z"/></svg>
+            </button>
+          </span>
         </div>
       </header>
 

@@ -91,6 +91,15 @@ test("theme artwork has non-interactive side decorations and a background patter
   }
 });
 
+test("the header dragon is decorative and leaves settings accessible", () => {
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const header = html.match(/<header class="topbar">([\s\S]*?)<\/header>/)[1];
+  assert.match(header, /class="header-dragon" aria-hidden="true"/);
+  assert.match(header, /class="header-dragon-tail"[^>]*aria-hidden="true"/);
+  assert.match(header, /<button[^>]*id="settings-button"[^>]*aria-label="Open settings"/);
+  assert.match(header, /<a class="brand"[^>]*aria-label="MacroTracker home"/);
+});
+
 test("footer presents the support address and a decorative bicep", () => {
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   const footer = html.match(/<footer>([\s\S]*?)<\/footer>/)[1];
