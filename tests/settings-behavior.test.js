@@ -60,6 +60,46 @@ function trigger(element, type) {
   element.handlers[type]({ preventDefault() {}, currentTarget: element });
 }
 
+test("recovery callbacks open the account reset form and focus the password input", () => {
+  const app = createApp();
+  let focused = false;
+  const tabs = ["appearance", "account"].map((name) => ({
+    dataset: { settingsTab: name }, classList: { toggle() {} }, setAttribute() {},
+  }));
+  const panels = ["appearance", "account"].map((name) => ({
+    dataset: { settingsPanel: name }, hidden: false,
+  }));
+  app.context.document.querySelectorAll = (selector) => {
+    if (selector === "[data-settings-tab]") return tabs;
+    if (selector === "[data-settings-panel]") return panels;
+    return [];
+  };
+  app.get("settings-modal").querySelector = () => ({ focus() {} });
+  app.get("password-reset-form").querySelector = () => ({ focus() { focused = true; } });
+  app.context.window.MacroMateSupabase = { getCallbackError: () => "", peekSession: () => ({ type: "recovery" }) };
+  vm.runInContext("showAuthCallbackResult()", app.context);
+  assert.equal(app.get("settings-modal").hidden, false);
+  assert.equal(panels[0].hidden, true);
+  assert.equal(panels[1].hidden, false);
+  assert.equal(app.get("account-login-panel").hidden, true);
+  assert.equal(app.get("account-reset-panel").hidden, false);
+  assert.equal(focused, true);
+});
+
+test("failed account callbacks show their error in the account dialog", () => {
+  const app = createApp();
+  app.context.window.MacroMateSupabase = { getCallbackError: () => "Link expired", peekSession: () => null };
+  vm.runInContext(`globalThis.callbackActions = [];
+    selectSettingsTab = (name) => callbackActions.push(["tab", name]);
+    showAccountAuthPanel = (name) => callbackActions.push(["panel", name]);
+    setAccountMessage = (message, isError) => callbackActions.push(["message", message, isError]);
+    showModal = () => callbackActions.push(["modal"]);
+    showAuthCallbackResult();`, app.context);
+  assert.deepEqual(JSON.parse(JSON.stringify(app.context.callbackActions)), [
+    ["tab", "account"], ["panel", "signin"], ["message", "Link expired", true], ["modal"],
+  ]);
+});
+
 test("daily goals stay locked until changed and cancel restores values", () => {
   const app = createApp();
   vm.runInContext("resetGoalsForm()", app.context);

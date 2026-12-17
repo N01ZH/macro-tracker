@@ -114,11 +114,37 @@ test("scanner remains usable if continuous focus is rejected", async () => {
   assert.equal(typeof app.getScan(), "function");
 });
 
-test("scanner restarts after its preview changes size", async () => {
+test("scanner ignores preview height changes and small width fluctuations", async () => {
   const app = createApp();
-  const reader = app.context.document.getElementById("camera-reader");
-  reader.clientWidth = 300;
-  reader.clientHeight = 225;
+  const frame = app.context.document.getElementById("camera-frame");
+  frame.clientWidth = 300;
+  frame.clientHeight = 225;
+  let observer;
+  let scheduled = 0;
+  app.context.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observer = this; }
+    observe(target) { this.target = target; }
+    disconnect() {}
+  };
+  app.context.setTimeout = () => { scheduled += 1; return 1; };
+  app.context.clearTimeout = () => {};
+  await vm.runInContext("startCamera()", app.context);
+  assert.equal(observer.target, frame);
+  frame.clientHeight = 450;
+  observer.callback();
+  frame.clientHeight = 225;
+  observer.callback();
+  frame.clientWidth = 315;
+  observer.callback();
+  assert.equal(scheduled, 0);
+  assert.equal(app.getScanner().isScanning, true);
+});
+
+test("scanner restarts after a substantial preview width change", async () => {
+  const app = createApp();
+  const frame = app.context.document.getElementById("camera-frame");
+  frame.clientWidth = 300;
+  frame.clientHeight = 225;
   let observer;
   let timer;
   app.context.window.ResizeObserver = class {
@@ -132,8 +158,8 @@ test("scanner restarts after its preview changes size", async () => {
   vm.runInContext("stopCamera = realStopCamera; startCamera = () => { globalThis.restarts = (globalThis.restarts || 0) + 1; };", app.context);
   observer.callback();
   assert.equal(timer, undefined);
-  reader.clientWidth = 400;
-  reader.clientHeight = 300;
+  frame.clientWidth = 400;
+  frame.clientHeight = 300;
   observer.callback();
   await timer();
   assert.equal(observer.disconnected, true);
@@ -141,11 +167,34 @@ test("scanner restarts after its preview changes size", async () => {
   assert.equal(app.context.restarts, 1);
 });
 
+test("scanner cancels a restart if the preview width returns to its original size", async () => {
+  const app = createApp();
+  const frame = app.context.document.getElementById("camera-frame");
+  frame.clientWidth = 300;
+  let observer;
+  let timer;
+  app.context.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observer = this; }
+    observe() {}
+    disconnect() {}
+  };
+  app.context.setTimeout = (callback) => { timer = callback; return 1; };
+  app.context.clearTimeout = () => { timer = null; };
+  await vm.runInContext("startCamera()", app.context);
+  frame.clientWidth = 400;
+  observer.callback();
+  assert.equal(typeof timer, "function");
+  frame.clientWidth = 300;
+  observer.callback();
+  assert.equal(timer, null);
+  assert.equal(app.getScanner().isScanning, true);
+});
+
 test("closing the scanner during a resize restart does not reopen it", async () => {
   const app = createApp();
-  const reader = app.context.document.getElementById("camera-reader");
-  reader.clientWidth = 300;
-  reader.clientHeight = 225;
+  const frame = app.context.document.getElementById("camera-frame");
+  frame.clientWidth = 300;
+  frame.clientHeight = 225;
   let observer;
   let timer;
   let release;
@@ -159,7 +208,7 @@ test("closing the scanner during a resize restart does not reopen it", async () 
   await vm.runInContext("startCamera()", app.context);
   app.getScanner().stop = () => new Promise((resolve) => { release = resolve; });
   vm.runInContext("stopCamera = realStopCamera; startCamera = () => { globalThis.restarts = (globalThis.restarts || 0) + 1; };", app.context);
-  reader.clientWidth = 400;
+  frame.clientWidth = 400;
   observer.callback();
   const resizing = timer();
   const closing = vm.runInContext("realStopCamera()", app.context);

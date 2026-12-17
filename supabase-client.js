@@ -267,12 +267,21 @@
     const params = new URLSearchParams(root.location.hash.slice(1));
     const accessToken = params.get("access_token");
     const refreshToken = params.get("refresh_token");
-    if (!accessToken || !refreshToken) return;
     const query = new URLSearchParams(root.location.search);
+    const hasQueryError = query.has("error") && query.has("error_code");
+    const hasCallbackError = params.has("error") || params.has("error_code") || hasQueryError;
+    if (!hasCallbackError && !params.has("access_token") && !params.has("refresh_token")) return;
     const callbackState = query.get("mm_auth_state");
     query.delete("mm_auth_state");
+    if (hasQueryError) {
+      for (const key of ["error", "error_code", "error_description"]) query.delete(key);
+    }
     const remainingQuery = query.toString();
     root.history.replaceState(null, "", `${root.location.pathname}${remainingQuery ? `?${remainingQuery}` : ""}`);
+    if (hasCallbackError || !accessToken || !refreshToken) {
+      callbackError = "This account link is invalid or expired. Request a new link.";
+      return;
+    }
     let pending;
     try {
       pending = JSON.parse(localStorage.getItem(callbackKey) || "null");

@@ -205,6 +205,7 @@ for (const type of ["signup", "recovery"]) {
     if (type === "signup") await initial.client.signUp("valid.user", "person@example.com", "password123");
     else await initial.client.recoverPassword("person@example.com");
     const redirect = new URL(new URL(initial.requests[0][0]).searchParams.get("redirect_to"));
+    assert.equal(`${redirect.origin}${redirect.pathname}`, "https://site.example/macro-tracker/");
     const state = redirect.searchParams.get("mm_auth_state");
     assert.match(state, /^[0-9a-f]{64}$/);
     const hash = `#access_token=legitimate&refresh_token=refresh&type=${type}`;
@@ -217,7 +218,22 @@ for (const type of ["signup", "recovery"]) {
     assert.equal(accepted.client.getCallbackError(), "");
     assert.equal(stored.has("macromate.supabase.pending-callback"), false);
   });
+
 }
+
+test("expired and incomplete callbacks show an error without replacing the current session", () => {
+  for (const { hash, search } of [
+    { hash: "#error=access_denied&error_code=otp_expired&error_description=expired", search: "?keep=1" },
+    { hash: "", search: "?error=access_denied&error_code=otp_expired&error_description=expired&keep=1" },
+    { hash: "#access_token=incomplete", search: "?keep=1" },
+  ]) {
+    const stored = new Map([["macromate.supabase.session", JSON.stringify({ access_token: "existing" })]]);
+    const { client, navigations } = createClient(async () => {}, { stored, hash, search });
+    assert.equal(client.peekSession().access_token, "existing");
+    assert.match(client.getCallbackError(), /invalid or expired/i);
+    assert.equal(navigations[0][2], "/macro-tracker/?keep=1");
+  }
+});
 
 test("rejects expired or wrong-type callbacks", () => {
   const pending = { state: "known", type: "recovery", createdAt: Date.now() - 25 * 60 * 60 * 1000 };

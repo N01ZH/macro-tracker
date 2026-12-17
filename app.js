@@ -721,6 +721,22 @@ function showAccountAuthPanel(panelName) {
   setAccountMessage("");
 }
 
+function showAuthCallbackResult() {
+  const error = window.MacroMateSupabase.getCallbackError();
+  const recovering = window.MacroMateSupabase.peekSession()?.type === "recovery";
+  if (!error && !recovering) return;
+  selectSettingsTab("account");
+  if (error) {
+    showAccountAuthPanel("signin");
+    setAccountMessage(error, true);
+  } else {
+    showAccountAuthPanel("reset");
+    setAccountMessage("Choose a new password for your account.");
+  }
+  showModal(byId("settings-modal"));
+  if (!error) byId("password-reset-form").querySelector('input[name="password"]')?.focus();
+}
+
 function renderGoalSetupForm() {
   const form = byId("goal-setup-form");
   if (!form) return;
@@ -1838,24 +1854,29 @@ async function startCamera() {
 
 function observeCameraSize(scanner) {
   if (!window.ResizeObserver) return;
-  const reader = byId("camera-reader");
-  let width = reader.clientWidth;
-  let height = reader.clientHeight;
+  const frame = byId("camera-frame");
+  let initialWidth = frame.clientWidth;
   cameraResizeObserver = new window.ResizeObserver(() => {
-    const nextWidth = reader.clientWidth;
-    const nextHeight = reader.clientHeight;
-    if (!nextWidth || !nextHeight || (width === nextWidth && height === nextHeight)) return;
-    width = nextWidth;
-    height = nextHeight;
+    const nextWidth = frame.clientWidth;
+    if (!nextWidth) return;
+    if (!initialWidth) {
+      initialWidth = nextWidth;
+      return;
+    }
     clearTimeout(cameraResizeTimer);
+    cameraResizeTimer = null;
+    // The video's height can change as the camera starts; only significant width changes need a new scan region.
+    if (Math.abs(nextWidth - initialWidth) < 32) return;
     cameraResizeTimer = setTimeout(async () => {
+      cameraResizeTimer = null;
       if (cameraScanner !== scanner || cameraStarting || byId("scanner-modal").hidden) return;
+      if (Math.abs(frame.clientWidth - initialWidth) < 32) return;
       const expectedVersion = cameraStopVersion + 1;
       const stopped = await stopCamera();
       if (stopped && cameraStopVersion === expectedVersion && !byId("scanner-modal").hidden) startCamera();
     }, 300);
   });
-  cameraResizeObserver.observe(reader);
+  cameraResizeObserver.observe(frame);
 }
 
 async function stopCamera() {
@@ -2539,13 +2560,7 @@ setInterval(() => {
 initializeTheme();
 renderAccountPanel();
 render();
-if (window.MacroMateSupabase.getCallbackError()) {
-  setAccountMessage(window.MacroMateSupabase.getCallbackError(), true);
-}
-if (window.MacroMateSupabase.peekSession()?.type === "recovery") {
-  showAccountAuthPanel("reset");
-  setAccountMessage("Choose a new password for your account.");
-}
+showAuthCallbackResult();
 if (currentUser) {
   activateAccount(currentUser, { bootstrap: true }).catch((error) => {
     console.error("Could not restore MacroTracker account:", error);
