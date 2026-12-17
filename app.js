@@ -757,10 +757,16 @@ function paceText(total, goal, unit) {
 
 function renderPace(totals) {
   const units = { calories: "kcal", protein: "g", carbs: "g", fat: "g" };
+  const progress = dayProgress();
   for (const key of Object.keys(units)) {
     const goal = Number(state.goals[key]) || DEFAULT_GOALS[key];
     const el = byId(`${key}-pace`);
     if (el) el.textContent = paceText(totals[key], goal, units[key]);
+    const marker = byId(`${key}-pace-marker`);
+    if (marker) {
+      marker.style.left = `${progress * 100}%`;
+      marker.title = `${fmt(goal * progress)} ${units[key]} expected by now`;
+    }
   }
 }
 
@@ -854,10 +860,9 @@ function render() {
     if (selections.length) {
       if (assessment.declared.length) badge += '<span class="allergen-badge allergen-badge-declared" title="Declared allergen match. Check the package.">Allergic</span>';
       if (assessment.possible.length) badge += '<span class="allergen-badge allergen-badge-possible" title="Possible ingredient or trace match. Check the package.">Possible allergen</span>';
-      if (!badge && !hasAllergenData(entry)) badge = '<span class="allergen-badge allergen-badge-unknown" title="Allergen safety is unknown. Check the package.">Safety unknown</span>';
     }
     row.innerHTML = `
-      <div class="food-name"><strong></strong><span>${fmt(entry.amount)} ${unit}${entry.brand ? ` · ${escapeHtml(entry.brand)}` : ""}${quality.quality === "low" ? ' · <em class="quality-warning">lower-quality estimate</em>' : quality.quality === "unknown" ? ' · <em class="quality-unknown" title="Edit this food to mark its protein quality">protein quality unverified</em>' : ""}</span>${badge}</div>
+      <div class="food-name"><strong></strong><span>${fmt(entry.amount)} ${unit}${entry.brand ? ` · ${escapeHtml(entry.brand)}` : ""}${quality.quality === "low" ? ' · <em class="quality-warning">lower-quality estimate</em>' : quality.quality === "unknown" && Number(entry.protein) > 0 ? ' · <em class="quality-unknown" title="Edit this food to mark its protein quality">protein quality unverified</em>' : ""}</span>${badge}</div>
       <div class="food-stat"><strong>${fmt(entry.calories)}</strong><span>kcal</span></div>
       <div class="food-stat"><strong>${fmt(entry.protein)} g</strong><span>protein</span></div>
       <div class="food-stat"><strong>${fmt(entry.carbs)} g</strong><span>carbs</span></div>

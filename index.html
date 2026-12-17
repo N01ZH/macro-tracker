@@ -7,15 +7,15 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261217-13">
-    <script src="supabase-config.js?v=20261217-13" defer></script>
-    <script src="username-utils.js?v=20261217-13" defer></script>
-    <script src="supabase-client.js?v=20261217-13" defer></script>
-    <script src="goal-targets.js?v=20261217-13" defer></script>
-    <script src="protein-quality.js?v=20261217-13" defer></script>
-    <script src="food-data-central.js?v=20261217-13" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261217-13" defer></script>
-    <script src="app.js?v=20261217-13" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261217-14">
+    <script src="supabase-config.js?v=20261217-14" defer></script>
+    <script src="username-utils.js?v=20261217-14" defer></script>
+    <script src="supabase-client.js?v=20261217-14" defer></script>
+    <script src="goal-targets.js?v=20261217-14" defer></script>
+    <script src="protein-quality.js?v=20261217-14" defer></script>
+    <script src="food-data-central.js?v=20261217-14" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261217-14" defer></script>
+    <script src="app.js?v=20261217-14" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -62,7 +62,7 @@
               <div class="calorie-goal"><span>DAILY GOAL</span><strong id="calories-goal">2,000</strong></div>
             </div>
             <div class="progress-track calorie-track" role="progressbar" id="calories-progress" aria-label="Calories consumed" aria-valuemin="0" aria-valuemax="2000" aria-valuenow="0">
-              <span id="calories-bar"></span>
+              <span id="calories-bar"></span><span class="pace-marker" id="calories-pace-marker" aria-hidden="true"></span>
             </div>
             <p class="remaining-line"><strong id="calories-remaining">2,000</strong> kcal left for today</p>
             <p class="pace-note" id="calories-pace"></p>
@@ -79,20 +79,20 @@
             <div class="macro-list">
               <div class="macro-row">
                 <div class="macro-label"><span class="macro-dot protein-dot"></span><span>Protein</span><strong><span id="protein-total">0</span><small>g</small></strong></div>
-                <div class="progress-track protein-progress" role="progressbar" id="protein-progress" aria-label="Protein consumed" aria-valuemin="0" aria-valuemax="150" aria-valuenow="0"><span id="protein-bar"></span><span id="protein-low-quality-bar"></span></div>
+                <div class="progress-track protein-progress" role="progressbar" id="protein-progress" aria-label="Protein consumed" aria-valuemin="0" aria-valuemax="150" aria-valuenow="0"><span id="protein-bar"></span><span id="protein-low-quality-bar"></span><span class="pace-marker" id="protein-pace-marker" aria-hidden="true"></span></div>
                 <div class="macro-foot"><span>0 g</span><span><b id="protein-goal">150</b> g goal</span></div>
                 <p class="pace-note" id="protein-pace"></p>
                 <p class="protein-quality-note"><span class="quality-legend" aria-hidden="true"></span><span id="protein-quality-summary">Yellow estimates lower-quality protein</span></p>
               </div>
               <div class="macro-row">
                 <div class="macro-label"><span class="macro-dot carbs-dot"></span><span>Carbs</span><strong><span id="carbs-total">0</span><small>g</small></strong></div>
-                <div class="progress-track" role="progressbar" id="carbs-progress" aria-label="Carbohydrates consumed" aria-valuemin="0" aria-valuemax="220" aria-valuenow="0"><span id="carbs-bar"></span></div>
+                <div class="progress-track" role="progressbar" id="carbs-progress" aria-label="Carbohydrates consumed" aria-valuemin="0" aria-valuemax="220" aria-valuenow="0"><span id="carbs-bar"></span><span class="pace-marker" id="carbs-pace-marker" aria-hidden="true"></span></div>
                 <div class="macro-foot"><span>0 g</span><span><b id="carbs-goal">220</b> g goal</span></div>
                 <p class="pace-note" id="carbs-pace"></p>
               </div>
               <div class="macro-row">
                 <div class="macro-label"><span class="macro-dot fat-dot"></span><span>Fat</span><strong><span id="fat-total">0</span><small>g</small></strong></div>
-                <div class="progress-track" role="progressbar" id="fat-progress" aria-label="Fat consumed" aria-valuemin="0" aria-valuemax="65" aria-valuenow="0"><span id="fat-bar"></span></div>
+                <div class="progress-track" role="progressbar" id="fat-progress" aria-label="Fat consumed" aria-valuemin="0" aria-valuemax="65" aria-valuenow="0"><span id="fat-bar"></span><span class="pace-marker" id="fat-pace-marker" aria-hidden="true"></span></div>
                 <div class="macro-foot"><span>0 g</span><span><b id="fat-goal">65</b> g goal</span></div>
                 <p class="pace-note" id="fat-pace"></p>
               </div>

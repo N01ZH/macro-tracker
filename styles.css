@@ -60,7 +60,9 @@ h1 span { color: var(--green); }
 .calorie-goal span { color: #929b94; font-size: 9px; font-weight: 700; letter-spacing: 1px; }
 .calorie-goal strong { font: 700 15px "Segoe UI", Arial, sans-serif; }
 .progress-track { height: 7px; overflow: hidden; border-radius: 20px; background: #eef0eb; }
+.progress-track { position: relative; }
 .progress-track span { display: block; width: 0; height: 100%; border-radius: inherit; transition: width .3s ease; }
+.progress-track .pace-marker { position: absolute; z-index: 2; top: 0; width: 2px; height: 100%; border-radius: 0; background: #fff; box-shadow: 0 0 2px #17231a, 0 0 0 1px #17231a; transform: translateX(-50%); pointer-events: none; transition: left .3s ease; }
 .calorie-track span { background: linear-gradient(90deg, #edb65f, #f1cb85); }
 .remaining-line { margin: 11px 0 0; color: #8a948d; font-size: 11px; }
 .remaining-line strong { color: #53625a; font-weight: 700; }
