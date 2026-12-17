@@ -211,65 +211,58 @@ test("averages compare today's partial intake with today's partial goal", () => 
   assert.match(app.elements.get("analytics-summary").innerHTML, /starts at 07:00/);
 });
 
-test("ChatGPT summary includes goals and explains when the selected range has no logs", () => {
+test("ChatGPT summary includes saved profile and food data but excludes account information", () => {
   const app = createAnalyticsApp();
-  vm.runInContext('analyticsRange = "week"; renderAnalytics();', app.context);
-
-  const summary = vm.runInContext("analyticsSummaryText", app.context);
-  assert.match(summary, /Week \(/);
-  assert.match(summary, /Logged days: 0/);
-  assert.match(summary, /no logged-day average \(daily goal: 2,000 kcal\)/);
-  assert.match(summary, /days without food entries are excluded/);
-  assert.match(summary, /general information, not medical advice/);
-});
-
-test("ChatGPT summary averages the selected date range over logged days only", () => {
-  const app = createAnalyticsApp();
-  const today = new Date();
-  const yesterday = localDateKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1));
-  const todayKey = localDateKey(today);
-  app.context.yesterday = yesterday;
-  app.context.todayKey = todayKey;
   vm.runInContext(`
-    localPastEntries = [{ id: "yesterday", date: yesterday, name: "Private food name", calories: 100, protein: 10, carbs: 20, fat: 3 }];
-    state.entries = [{ id: "today", date: todayKey, name: "Another private food", calories: 300, protein: 30, carbs: 40, fat: 7 }];
-    analyticsRange = "week";
-    renderAnalytics();`, app.context);
-  assert.match(vm.runInContext("analyticsSummaryText", app.context), /Logged days: 2/);
-  assert.match(vm.runInContext("analyticsSummaryText", app.context), /Calories: 200 kcal\/day .*10% of goal/);
-
-  vm.runInContext('analyticsRange = "month"; renderAnalytics();', app.context);
-  assert.match(vm.runInContext("analyticsSummaryText", app.context), /Month \(/);
-  assert.match(vm.runInContext("analyticsSummaryText", app.context), /Logged days: 2/);
-  assert.match(vm.runInContext("analyticsSummaryText", app.context), /Calories: 200 kcal\/day .*10% of goal/);
-  assert.doesNotMatch(vm.runInContext("analyticsSummaryText", app.context), /Private food/);
+    state.profile = { birthDate: "1990-05-01", sex: "female", heightCm: 170, weightKg: 65,
+      activityLevel: "moderate", trainingType: "strength", weightGoal: "maintain",
+      allergies: ["milk"], privateAccountData: "do-not-export" };
+    currentUser = { id: "private-account-id", email: "private@example.test" };
+    localPastEntries = [{ id: "old", date: "2020-01-02", name: "Old food", calories: 100,
+      protein: 10, carbs: 20, fat: 3, ingredients: "oats" }];
+    state.entries = [{ id: "today", date: state.date, name: "Today's food", calories: 300,
+      protein: 30, carbs: 40, fat: 7, allergenTags: ["en:milk"] }];
+    refreshChatGPTSummary();`, app.context);
+  const summary = app.elements.get("analytics-copy-fallback").value;
+  for (const value of ["1990-05-01", "female", "170", "65", "moderate", "strength", "maintain",
+    "milk", "Old food", "Today's food", "2020-01-02", "oats", "dailyGoals"]) assert.ok(summary.includes(value), value);
+  assert.doesNotMatch(summary, /private-account-id|private@example\.test|do-not-export/);
+  assert.match(summary, /Today's log may be incomplete/);
 });
 
-test("clipboard failure reveals and selects the manual-copy summary", async () => {
+test("ChatGPT summary handles missing profile and logs without fabricating values", () => {
   const app = createAnalyticsApp();
-  vm.runInContext("renderAnalytics();", app.context);
+  vm.runInContext("refreshChatGPTSummary();", app.context);
+  const summary = app.elements.get("analytics-copy-fallback").value;
+  assert.match(summary, /"age": null/);
+  assert.match(summary, /"foodLog": \[\]/);
+  assert.match(summary, /missing value is unknown/);
+});
+
+test("clipboard failure selects the editable summary for manual copying", async () => {
+  const app = createAnalyticsApp();
+  vm.runInContext("refreshChatGPTSummary();", app.context);
   app.context.navigator.clipboard = { writeText: async () => { throw new Error("denied"); } };
+  const fallback = app.elements.get("analytics-copy-fallback");
+  fallback.value = "Edited preview";
 
   await vm.runInContext("copyAnalyticsSummary()", app.context);
 
-  const fallback = app.elements.get("analytics-copy-fallback");
-  assert.equal(fallback.hidden, false);
-  assert.equal(fallback.value, vm.runInContext("analyticsSummaryText", app.context));
+  assert.equal(fallback.value, "Edited preview");
   assert.equal(fallback.focused, true);
   assert.equal(fallback.selected, true);
-  assert.match(app.elements.get("analytics-copy-status").textContent, /Select and copy/);
+  assert.match(app.elements.get("analytics-copy-status").textContent, /manually/);
 });
 
-test("clipboard success confirms the copy and hides the manual fallback", async () => {
+test("clipboard success copies the user's edited preview", async () => {
   const app = createAnalyticsApp();
-  vm.runInContext("renderAnalytics();", app.context);
+  vm.runInContext("refreshChatGPTSummary();", app.context);
   let copied = "";
   app.context.navigator.clipboard = { writeText: async (text) => { copied = text; } };
+  app.elements.get("analytics-copy-fallback").value = "Edited preview";
 
   await vm.runInContext("copyAnalyticsSummary()", app.context);
 
-  assert.equal(copied, vm.runInContext("analyticsSummaryText", app.context));
-  assert.equal(app.elements.get("analytics-copy-fallback").hidden, true);
-  assert.equal(app.elements.get("analytics-copy-label").hidden, true);
-  assert.equal(app.elements.get("toast").textContent, "Summary copied. Paste it into ChatGPT.");
+  assert.equal(copied, "Edited preview");
+  assert.match(app.elements.get("analytics-copy-status").textContent, /Summary copied/);
 });

@@ -7,15 +7,15 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261217-17">
-    <script src="supabase-config.js?v=20261217-17" defer></script>
-    <script src="username-utils.js?v=20261217-17" defer></script>
-    <script src="supabase-client.js?v=20261217-17" defer></script>
-    <script src="goal-targets.js?v=20261217-17" defer></script>
-    <script src="protein-quality.js?v=20261217-17" defer></script>
-    <script src="food-data-central.js?v=20261217-17" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261217-17" defer></script>
-    <script src="app.js?v=20261217-17" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261217-18">
+    <script src="supabase-config.js?v=20261217-18" defer></script>
+    <script src="username-utils.js?v=20261217-18" defer></script>
+    <script src="supabase-client.js?v=20261217-18" defer></script>
+    <script src="goal-targets.js?v=20261217-18" defer></script>
+    <script src="protein-quality.js?v=20261217-18" defer></script>
+    <script src="food-data-central.js?v=20261217-18" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261217-18" defer></script>
+    <script src="app.js?v=20261217-18" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -45,6 +45,7 @@
         <div class="main-tabs" role="tablist" aria-label="Main views">
           <button class="main-tab active" id="main-tab-today" type="button" role="tab" aria-selected="true" aria-controls="today-panel" data-main-tab="today">Today</button>
           <button class="main-tab" id="main-tab-analytics" type="button" role="tab" aria-selected="false" aria-controls="analytics-panel" data-main-tab="analytics">Analytics</button>
+          <button class="main-tab" id="main-tab-chatgpt" type="button" role="tab" aria-selected="false" aria-controls="chatgpt-panel" data-main-tab="chatgpt">ChatGPT</button>
         </div>
 
         <div id="today-panel" class="main-panel" role="tabpanel" aria-labelledby="main-tab-today" data-main-panel="today">
@@ -129,12 +130,6 @@
               </details>
             </div>
           </div>
-          <div class="analytics-share">
-            <button class="button button-secondary" id="copy-analytics-summary" type="button">Copy summary for ChatGPT</button>
-            <p class="analytics-copy-status" id="analytics-copy-status" role="status" aria-live="polite"></p>
-            <label class="analytics-copy-label" id="analytics-copy-label" for="analytics-copy-fallback" hidden>Copy this summary manually</label>
-            <textarea class="analytics-copy-fallback" id="analytics-copy-fallback" rows="12" readonly hidden></textarea>
-          </div>
           <div class="card chart-card">
             <div class="chart-heading">
               <h3 id="analytics-chart-title">Daily nutrition</h3>
@@ -148,6 +143,22 @@
           <div class="analytics-summary" id="analytics-summary" aria-live="polite"></div>
           <div class="analytics-quality card" id="analytics-quality"></div>
           <div class="analytics-advice card" id="analytics-advice" aria-live="polite"></div>
+        </section>
+
+        <section id="chatgpt-panel" class="main-panel" role="tabpanel" aria-labelledby="main-tab-chatgpt" data-main-panel="chatgpt" hidden>
+          <div class="card chatgpt-card">
+            <p class="eyebrow">YOUR NUTRITION SUMMARY</p>
+            <h2>Review before sharing</h2>
+            <p>This includes your saved date of birth, age, sex, height, weight, activity, training, weight goal, allergies, nutrition goals and all available food logs, including food names, amounts, nutrition and ingredients. Account details and login credentials are excluded.</p>
+            <p>This can contain sensitive health information. Review or edit it below. The button copies your text and opens ChatGPT; nothing is sent automatically. Paste and send it there only if you choose to share it with OpenAI. If copying fails, return here and copy the text manually.</p>
+            <label for="analytics-copy-fallback">Summary to copy</label>
+            <textarea class="analytics-copy-fallback" id="analytics-copy-fallback" rows="14" spellcheck="false"></textarea>
+            <div class="account-actions">
+              <a class="button button-primary" id="copy-analytics-summary" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Copy &amp; open ChatGPT</a>
+              <button class="button button-secondary" id="refresh-chatgpt-summary" type="button">Refresh summary</button>
+            </div>
+            <p class="analytics-copy-status" id="analytics-copy-status" role="status" aria-live="polite"></p>
+          </div>
         </section>
 
         <section class="log-section" role="tabpanel" aria-labelledby="main-tab-today" data-main-panel="today">

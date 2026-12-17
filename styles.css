@@ -251,10 +251,14 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 .metric-options label:hover span, .metric-options input:checked + span { background: var(--green-pale); }
 .metric-options input:checked + span { color: var(--green-dark); font-weight: 700; }
 .metric-select-label select { min-width: 130px; height: 38px; padding: 0 10px; border: 1px solid #e3e8e1; border-radius: 7px; background: white; color: var(--ink); font-size: 11px; }
-.analytics-share { display: grid; justify-items: start; gap: 8px; margin: 0 0 14px; }
 .analytics-copy-status { margin: 0; color: #69756e; font-size: 11px; }
-.analytics-copy-label { color: #69756e; font-size: 11px; font-weight: 600; }
 .analytics-copy-fallback { width: 100%; min-height: 180px; padding: 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); font: 12px/1.5 "Segoe UI", Arial, sans-serif; resize: vertical; }
+.chatgpt-card { max-width: 760px; padding: 22px; }
+.chatgpt-card h2 { margin: 0 0 12px; }
+.chatgpt-card p { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.chatgpt-card label { display: block; margin-bottom: 7px; color: var(--ink); font-size: 12px; font-weight: 700; }
+.chatgpt-card .account-actions { margin-top: 12px; }
+.chatgpt-card a.button { text-decoration: none; }
 .analytics-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 14px; }
 .analytics-stat { display: grid; gap: 7px; padding: 15px 17px; border: 1px solid var(--line); border-radius: 11px; background: var(--paper); }
 .analytics-stat span { color: #87928a; font-size: 10px; }
