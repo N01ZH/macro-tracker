@@ -31,10 +31,11 @@ button { cursor: pointer; }
 .brand-mark { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 10px; background: var(--green); color: white; font: 800 20px "Segoe UI", Arial, sans-serif; letter-spacing: -2px; }
 .brand-light { font-weight: 500; color: #67736d; }
 .topbar-right { position: relative; z-index: 1; display: flex; align-items: center; gap: 14px; }
-.header-dragon { position: absolute; inset: 0 19px 0 166px; display: flex; align-items: center; color: var(--green); opacity: .7; pointer-events: none; }
+.header-dragon { position: absolute; inset: 0 19px 0 166px; display: flex; align-items: center; color: var(--green); opacity: .8; pointer-events: none; }
 .header-dragon svg, .header-dragon-tail { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.header-dragon-head { flex: 0 0 100px; width: 100px; height: 68px; }
-.header-dragon-body { flex: 1; min-width: 0; height: 68px; }
+.header-dragon-head { flex: 0 0 187px; width: 187px; height: auto; }
+.header-dragon-head .dragon-silhouette { fill: var(--canvas); stroke: none; }
+.header-dragon-body { flex: 1; min-width: 0; height: 72px; }
 .header-dragon-body path { vector-effect: non-scaling-stroke; }
 .settings-wrap { position: relative; display: grid; place-items: center; }
 .header-dragon-tail { position: absolute; width: 60px; height: 60px; color: var(--green); opacity: .7; pointer-events: none; }
@@ -641,8 +642,8 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
   .app-shell { width: min(100% - 36px, 500px); }
   .topbar { height: 68px; }
   .header-dragon { left: 155px; }
-  .header-dragon-head { flex-basis: 65px; width: 65px; height: 54px; }
-  .header-dragon-body { height: 54px; }
+  .header-dragon-head { flex-basis: 80px; width: 80px; }
+  .header-dragon-body { height: 31px; }
   .welcome-row { align-items: flex-start; padding: 31px 0 22px; }
   .welcome-copy { max-width: 310px; font-size: 12px; line-height: 1.5; }
   #food-modal input, #food-modal textarea, #food-modal select { font-size: 16px; }
