@@ -156,6 +156,14 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 .account-actions[hidden] { display: none; }
 .account-actions .button { flex: 1; }
 .account-links { justify-content: space-between; margin-top: 8px; }
+.legacy-restore-option { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0; font-size: 12px; }
+.legacy-restore-option input { width: auto; margin: 0; }
+#legacy-recovery { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+#legacy-recovery h3 { margin: 0 0 8px; font-size: 14px; }
+#legacy-review { margin-top: 12px; }
+#food-search-results { display: grid; gap: 6px; margin-bottom: 10px; }
+.food-search-option { padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); text-align: left; overflow-wrap: anywhere; }
+.food-search-option:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
 .text-button { padding: 2px 0; border: 0; background: transparent; color: var(--green-dark); font-size: 11px; font-weight: 600; text-decoration: underline; }
 .text-button:hover { color: var(--green); }
 .signed-in-card { display: grid; gap: 5px; margin-bottom: 10px; padding: 12px; border: 1px solid #e4ebe3; border-radius: 8px; background: #f8fbf7; }

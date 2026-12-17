@@ -10,7 +10,17 @@ const proteinQuality = require("../protein-quality.js");
 
 function createApp() {
   const elements = new Map();
-  const field = () => ({ value: "" });
+  const field = () => ({
+    value: "", handlers: {},
+    addEventListener(type, handler) { this.handlers[type] = handler; },
+  });
+  const element = () => ({
+    hidden: false, textContent: "", style: {}, children: [], handlers: {},
+    querySelector: () => ({ focus() {} }),
+    replaceChildren(...children) { this.children = children; },
+    append(child) { this.children.push(child); },
+    addEventListener(type, handler) { this.handlers[type] = handler; },
+  });
   const form = {
     elements: {
       name: field(), brand: field(), ingredients: field(), proteinQuality: field(), amount: field(),
@@ -33,16 +43,17 @@ function createApp() {
     localStorage: { getItem: () => null, setItem() {} },
     document: {
       getElementById(id) {
-        if (!elements.has(id)) elements.set(id, {
-          hidden: false, textContent: "", style: {}, querySelector: () => ({ focus() {} }),
-        });
+        if (!elements.has(id)) elements.set(id, element());
         return elements.get(id);
       },
+      querySelectorAll: () => [],
+      createElement: element,
     },
     FormData: class {
       constructor(target) { this.values = target.values; }
       [Symbol.iterator]() { return Object.entries(this.values)[Symbol.iterator](); }
     },
+    URL,
     Date,
     Intl,
     console,
@@ -55,6 +66,69 @@ function createApp() {
   vm.runInContext(source.slice(0, end), context);
   return { context, elements, form, foodList, source };
 }
+
+test("name search lets the user choose a product and preserves its allergen and barcode data", async () => {
+  const app = createApp();
+  app.form.elements.name.value = "Abba Tonfisk";
+  app.context.fetch = async (url) => {
+    assert.equal(url.searchParams.get("search_terms"), "Abba Tonfisk");
+    return { ok: true, json: async () => ({ products: [{
+      code: "1234567890123", product_name: "Tonfisk i vatten", brands: "Abba", quantity: "150 g",
+      allergens_tags: ["en:fish"], traces_tags: ["en:milk"],
+      nutriments: { "energy-kcal_100g": 100, proteins_100g: 23, carbohydrates_100g: 0, fat_100g: 1 },
+    }] }) };
+  };
+  await vm.runInContext("searchFoodProducts()", app.context);
+  const option = app.elements.get("food-search-results").children[0];
+  assert.match(option.textContent, /Tonfisk i vatten · Abba · 150 g/);
+  option.handlers.click();
+  assert.equal(app.form.elements.amount.value, "150");
+  assert.equal(app.form.elements.protein.value, "23");
+  vm.runInContext(`addEntry = (product, amount) => { globalThis.addedProduct = product; globalThis.addedAmount = amount; };
+    closeModal = () => {}; showAddedAllergenAlert = () => {};`, app.context);
+  const start = app.source.indexOf('byId("food-form").addEventListener("submit"');
+  const end = app.source.indexOf('byId("barcode-form").addEventListener', start);
+  vm.runInContext(app.source.slice(start, end), app.context);
+  app.form.values = Object.fromEntries(Object.entries(app.form.elements).map(([name, field]) => [name, field.value]));
+  app.form.handlers.submit({ preventDefault() {}, currentTarget: app.form });
+  assert.equal(app.context.addedAmount, 150);
+  assert.equal(app.context.addedProduct.barcode, "1234567890123");
+  assert.deepEqual(Array.from(app.context.addedProduct.allergenTags), ["en:fish"]);
+  assert.deepEqual(Array.from(app.context.addedProduct.traceTags), ["en:milk"]);
+});
+
+test("name search ignores stale responses and reports unavailable providers", async () => {
+  const app = createApp();
+  app.form.elements.name.value = "Food";
+  let release;
+  app.context.fetch = () => new Promise((resolve) => { release = resolve; });
+  const pending = vm.runInContext("searchFoodProducts()", app.context);
+  vm.runInContext("resetFoodProductSearch()", app.context);
+  release({ ok: true, json: async () => ({ products: [] }) });
+  await pending;
+  assert.equal(app.elements.get("food-search-status").textContent, "");
+  app.context.console = { error() {} };
+  app.context.fetch = async () => { throw new Error("offline"); };
+  await vm.runInContext("searchFoodProducts()", app.context);
+  assert.match(app.elements.get("food-search-status").textContent, /couldn't search/i);
+});
+
+test("editing a selected product clears its identity without changing its nutrition unit", () => {
+  const app = createApp();
+  app.context.product = {
+    name: "Drink", brand: "Brand", ingredients: "", unit: "ml", barcode: "123",
+    allergenTags: ["en:milk"], defaultAmount: 330, calories: 10, protein: 1, carbs: 2, fat: 0,
+  };
+  vm.runInContext("selectFoodSearchProduct(product)", app.context);
+  const start = app.source.indexOf('byId("food-search-button").addEventListener');
+  const end = app.source.indexOf('byId("camera-start").addEventListener', start);
+  vm.runInContext(app.source.slice(start, end), app.context);
+  app.form.elements.name.value = "Different drink";
+  app.form.elements.name.handlers.input();
+  assert.equal(vm.runInContext("selectedManualProduct", app.context), null);
+  assert.equal(app.elements.get("food-amount-label").textContent, "Amount (ml)");
+  assert.match(app.elements.get("food-search-status").textContent, /selection cleared/i);
+});
 
 test("editing a food recalculates macros from its per-100-unit values", () => {
   const app = createApp();

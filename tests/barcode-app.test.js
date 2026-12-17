@@ -418,6 +418,28 @@ test("drink package volume defaults to a whole bottle and scales its macros", ()
   assert.equal(product.protein * product.defaultAmount / 100, 19.14);
 });
 
+test("small packages default to one portion while large containers stay at 100", () => {
+  const app = createApp();
+  app.context.product = {
+    product_name: "Food", nutriments: { "energy-kcal_100g": 100, proteins_100g: 10, carbohydrates_100g: 5, fat_100g: 2 },
+  };
+  const convert = (quantity, basis = "100g") => {
+    app.context.product.quantity = quantity;
+    app.context.product.nutrition_data_per = basis;
+    return vm.runInContext('productFromOpenFoodFacts({ product }, "123")', app.context);
+  };
+  assert.equal(convert("150 g").defaultAmount, 150);
+  assert.equal(convert("60 g").defaultAmount, 60);
+  assert.equal(convert("33 cl", "100ml").defaultAmount, 330);
+  assert.equal(convert("1,5 l", "100ml").defaultAmount, null);
+  assert.equal(convert("1000 g").defaultAmount, null);
+  assert.equal(convert("150 g", "100ml").defaultAmount, null);
+  app.context.product.serving_size = "125 ml";
+  assert.equal(convert("150 g", "100ml").defaultAmount, null);
+  delete app.context.product.serving_size;
+  assert.equal(convert("6 x 50 g").defaultAmount, null);
+});
+
 test("drink size uses valid volume metadata without mistaking a multipack for one bottle", () => {
   const app = createApp();
   assert.equal(vm.runInContext('drinkVolumeMl({ product_quantity: 0.33, product_quantity_unit: "l" })', app.context), 330);

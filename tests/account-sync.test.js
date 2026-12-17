@@ -86,6 +86,108 @@ test("guest initialization leaves untrusted legacy data untouched and does not i
   assert.deepEqual(JSON.parse(app.stored.get("macromate.v1")), legacy);
 });
 
+test("legacy recovery previews before restoring guest history without overwriting existing IDs", () => {
+  const date = new Date().toISOString().slice(0, 10);
+  const guest = { entries: [{ id: "shared", date, name: "Current" }], goals: { calories: 2500 }, profile: { allergies: ["milk"] } };
+  const legacy = {
+    entries: [
+      { id: "old", date: "2000-01-01", name: "Past food" },
+      { id: "today", date, name: "Today's food" },
+      { id: "shared", date, name: "Older version" },
+    ],
+    goals: { calories: 1800 },
+    profile: { allergies: ["peanuts"] },
+  };
+  const app = createAccountApp({ guest, legacy });
+  const original = app.stored.get("macromate.v1");
+  vm.runInContext("reviewLegacyRecovery()", app.context);
+  assert.equal(app.elements.get("legacy-review").hidden, false);
+  assert.match(app.elements.get("legacy-preview").textContent, /3 old food entries.*1 matching/);
+  assert.deepEqual(JSON.parse(app.stored.get("macromate.v1.guest")), guest);
+  vm.runInContext("restoreLegacyRecovery()", app.context);
+  let saved = JSON.parse(app.stored.get("macromate.v1.guest"));
+  assert.deepEqual(saved.entries.map((entry) => entry.id).sort(), ["old", "shared", "today"]);
+  assert.equal(saved.entries.find((entry) => entry.id === "shared").name, "Current");
+  assert.equal(saved.goals.calories, 2500);
+  assert.deepEqual(saved.profile.allergies, ["milk"]);
+  assert.equal(app.stored.get("macromate.v1"), original);
+  vm.runInContext("reviewLegacyRecovery(); restoreLegacyRecovery()", app.context);
+  saved = JSON.parse(app.stored.get("macromate.v1.guest"));
+  assert.equal(saved.entries.length, 3);
+  assert.match(app.elements.get("legacy-recovery-message").textContent, /Restored 0 food entries/);
+});
+
+test("legacy recovery replaces guest settings only when selected", () => {
+  const app = createAccountApp({
+    guest: { entries: [], goals: { calories: 2500 }, profile: { allergies: ["milk"] } },
+    legacy: { entries: [], goals: { calories: 1800 }, profile: { allergies: ["peanuts"] } },
+  });
+  vm.runInContext("reviewLegacyRecovery()", app.context);
+  app.elements.get("legacy-restore-profile").checked = true;
+  vm.runInContext("restoreLegacyRecovery()", app.context);
+  const saved = JSON.parse(app.stored.get("macromate.v1.guest"));
+  assert.equal(saved.goals.calories, 1800);
+  assert.deepEqual(saved.profile.allergies, ["peanuts"]);
+});
+
+test("legacy recovery is unavailable to signed-in and pending sessions", () => {
+  for (const session of [{ user: { id: "user-1" } }, { access_token: "pending" }]) {
+    const app = createAccountApp({ legacy: { entries: [] }, session });
+    vm.runInContext("reviewLegacyRecovery(); restoreLegacyRecovery()", app.context);
+    assert.equal(app.stored.has("macromate.v1.guest"), false);
+    assert.match(app.elements.get("legacy-recovery-message").textContent, /guest mode/i);
+  }
+});
+
+test("legacy recovery rejects malformed and conflicting records without modifying storage", () => {
+  const cases = [
+    "{broken",
+    JSON.stringify({ entries: [{ name: "Missing ID", date: "2000-01-01" }] }),
+    JSON.stringify({ entries: [{ id: "bad-date", name: "Food", date: "2026-02-31" }] }),
+    JSON.stringify({ entries: [
+      { id: "same", name: "Food", date: "2000-01-01" },
+      { id: "same", name: "Different", date: "2000-01-01" },
+    ] }),
+  ];
+  for (const raw of cases) {
+    const app = createAccountApp({});
+    app.stored.set("macromate.v1", raw);
+    vm.runInContext("reviewLegacyRecovery()", app.context);
+    assert.equal(app.elements.get("legacy-review").hidden, true);
+    assert.match(app.elements.get("legacy-recovery-message").textContent, /unchanged|not been changed/i);
+    assert.equal(app.stored.get("macromate.v1"), raw);
+    assert.equal(app.stored.has("macromate.v1.guest"), false);
+  }
+});
+
+test("legacy recovery refuses stale previews and changed guest data", () => {
+  for (const key of ["macromate.v1", "macromate.v1.guest"]) {
+    const app = createAccountApp({ legacy: { entries: [] } });
+    vm.runInContext("reviewLegacyRecovery()", app.context);
+    app.stored.set(key, JSON.stringify({ entries: [{ id: "changed", name: "Changed", date: "2000-01-01" }] }));
+    vm.runInContext("restoreLegacyRecovery()", app.context);
+    assert.match(app.elements.get("legacy-recovery-message").textContent, /changed since the preview/i);
+  }
+  const app = createAccountApp({ legacy: { entries: [] } });
+  app.stored.set("macromate.v1.guest", JSON.stringify({ entries: [{ id: "other-tab", name: "Food", date: "2000-01-01" }] }));
+  vm.runInContext("reviewLegacyRecovery()", app.context);
+  assert.match(app.elements.get("legacy-recovery-message").textContent, /changed in another tab/i);
+});
+
+test("legacy recovery rolls back in-memory changes if device storage fails", () => {
+  const legacy = { entries: [{ id: "old", name: "Food", date: "2000-01-01" }], goals: { calories: 1800 } };
+  const app = createAccountApp({ legacy });
+  vm.runInContext("reviewLegacyRecovery(); showToast = () => {}", app.context);
+  app.elements.get("legacy-restore-profile").checked = true;
+  app.context.localStorage.setItem = () => { throw new Error("storage full"); };
+  vm.runInContext("restoreLegacyRecovery()", app.context);
+  assert.equal(vm.runInContext("localPastEntries.length", app.context), 0);
+  assert.equal(vm.runInContext("state.goals.calories", app.context), 2000);
+  assert.deepEqual(JSON.parse(app.stored.get("macromate.v1")), legacy);
+  assert.equal(app.stored.has("macromate.v1.guest"), false);
+  assert.match(app.elements.get("legacy-recovery-message").textContent, /couldn't save/i);
+});
+
 for (const hasGuest of [false, true]) {
   test(`sign-out ${hasGuest ? "restores guest data" : "starts an empty guest log"} without exposing legacy data`, async () => {
     const date = new Date().toISOString().slice(0, 10);

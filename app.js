@@ -8,6 +8,7 @@ const SUPABASE_SESSION_STORAGE_KEY = "macromate.supabase.session";
 const DEFAULT_GOALS = { calories: 2000, protein: 150, carbs: 220, fat: 65 };
 const MACROS = ["protein", "carbs", "fat"];
 const KNOWN_DRINK_VOLUMES_ML = { "7350160440035": 330 };
+const OPEN_FOOD_FACTS_FIELDS = "code,product_name,product_name_en,abbreviated_product_name,brands,ingredients_text,ingredients_text_en,ingredients_text_sv,ingredients_text_de,ingredients_text_fr,ingredients_text_es,ingredients_text_it,ingredients_text_nl,ingredients_text_da,ingredients_text_fi,ingredients_text_nb,ingredients_tags,allergens_tags,traces_tags,nutriments,nutrition_data_per,quantity,product_quantity,product_quantity_unit,serving_size,image_front_small_url,image_url";
 const PROFILE_PROTEIN_FACTORS = { general: 1.2, endurance: 1.4, strength: 1.6, sports: 1.6 };
 const ALLERGENS = [
   { id: "milk", label: "Milk", tags: ["en:milk"], words: /\b(milk|whey|casein|lactose)\b/i },
@@ -53,6 +54,8 @@ let activeStorageKey = currentUser
 const state = loadState(activeStorageKey);
 let activeBarcodeProduct = null;
 let barcodeLookupGeneration = 0;
+let foodSearchGeneration = 0;
+let selectedManualProduct = null;
 let cameraScanner = null;
 let cameraStarting = false;
 let cameraStopping = null;
@@ -78,6 +81,7 @@ let analyticsRange = "week";
 let analyticsMetric = "all";
 let summaryScope = null;
 let summaryValid = false;
+let legacyRecoveryPreview = null;
 
 const byId = (id) => document.getElementById(id);
 const modals = ["food-modal", "scanner-modal", "settings-modal", "allergen-alert-modal"].map(byId);
@@ -119,6 +123,143 @@ function loadPastEntries(storageKey) {
 
 function serializedState() {
   return JSON.stringify({ ...state, entries: [...localPastEntries, ...state.entries] });
+}
+
+function legacyRecoveryAllowed() {
+  return !currentUser && activeStorageKey === GUEST_STORAGE_KEY && !window.MacroMateSupabase.peekSession();
+}
+
+function readLegacyRecoveryData() {
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if (raw === null) throw new Error("Old device data is no longer available.");
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    throw new Error("Old device data cannot be read. The original has not been changed.");
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data) || !Array.isArray(data.entries)) {
+    throw new Error("Old device data has an unsupported format. The original has not been changed.");
+  }
+  const unique = new Map();
+  for (const entry of data.entries) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry) || typeof entry.id !== "string" || !entry.id.trim()) {
+      throw new Error("An old entry is missing a valid ID. Nothing was restored; the original is unchanged.");
+    }
+    if (typeof entry.name !== "string" || !entry.name.trim() || !validSummaryDate(entry.date)) {
+      throw new Error("An old entry is missing a valid name or date. Nothing was restored; the original is unchanged.");
+    }
+    if (unique.has(entry.id) && JSON.stringify(unique.get(entry.id)) !== JSON.stringify(entry)) {
+      throw new Error("Old entries contain conflicting IDs. Nothing was restored; the original is unchanged.");
+    }
+    unique.set(entry.id, entry);
+  }
+  for (const key of ["goals", "profile"]) {
+    if (data[key] != null && (typeof data[key] !== "object" || Array.isArray(data[key]))) {
+      throw new Error("Old settings have an unsupported format. Nothing was restored; the original is unchanged.");
+    }
+  }
+  return { raw, data, entries: [...unique.values()] };
+}
+
+function guestStorageMatchesMemory(raw) {
+  let saved;
+  try {
+    saved = JSON.parse(raw || "{}");
+  } catch {
+    return false;
+  }
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) return false;
+  if (saved.entries !== undefined && !Array.isArray(saved.entries)) return false;
+  const memory = JSON.parse(serializedState());
+  const entries = (items) => items.map((item) => JSON.stringify(item)).sort();
+  return JSON.stringify(entries(saved.entries || [])) === JSON.stringify(entries(memory.entries))
+    && JSON.stringify({ ...DEFAULT_GOALS, ...(saved.goals || {}) }) === JSON.stringify(memory.goals)
+    && JSON.stringify(saved.profile || null) === JSON.stringify(memory.profile);
+}
+
+function reviewLegacyRecovery() {
+  legacyRecoveryPreview = null;
+  byId("legacy-review").hidden = true;
+  byId("legacy-restore-profile").checked = false;
+  const message = byId("legacy-recovery-message");
+  message.textContent = "";
+  try {
+    if (!legacyRecoveryAllowed()) throw new Error("Sign out before reviewing old device data.");
+    if (storageWriteFailed) throw new Error("Your latest changes are not saved. Resolve the storage warning before restoring old data.");
+    const guestRaw = localStorage.getItem(GUEST_STORAGE_KEY);
+    if (!guestStorageMatchesMemory(guestRaw)) {
+      throw new Error("The guest log changed in another tab or could not be read. Resolve unsaved changes and reload before restoring.");
+    }
+    const legacy = readLegacyRecoveryData();
+    const currentIds = new Set(JSON.parse(serializedState()).entries.map((entry) => entry.id));
+    const matching = legacy.entries.filter((entry) => currentIds.has(entry.id)).length;
+    const examples = legacy.entries.slice(-3).map((entry) =>
+      `${typeof entry.name === "string" && entry.name.trim() ? entry.name : "Unnamed food"} (${typeof entry.date === "string" ? entry.date : "date unknown"})`);
+    byId("legacy-preview").textContent = [
+      `${legacy.entries.length} old food ${legacy.entries.length === 1 ? "entry" : "entries"}.`,
+      matching ? `${matching} matching ID(s) will keep the current guest version.` : "",
+      examples.length ? `Examples: ${examples.join("; ")}.` : "",
+      legacy.data.goals || legacy.data.profile ? "Old goals or profile are available." : "No old goals or profile are available.",
+    ].filter(Boolean).join(" ");
+    legacyRecoveryPreview = { ...legacy, guestRaw, guestState: serializedState() };
+    byId("legacy-review").hidden = false;
+  } catch (error) {
+    console.error("Could not review old device data:", error);
+    message.textContent = error.message || "Couldn't review old device data. The original is unchanged.";
+  }
+}
+
+function restoreLegacyRecovery() {
+  const message = byId("legacy-recovery-message");
+  let restoredMessage;
+  try {
+    const preview = legacyRecoveryPreview;
+    if (!preview || !legacyRecoveryAllowed()) throw new Error("Review the old data in guest mode before restoring it.");
+    if (storageWriteFailed || localStorage.getItem(STORAGE_KEY) !== preview.raw
+      || localStorage.getItem(GUEST_STORAGE_KEY) !== preview.guestRaw || serializedState() !== preview.guestState) {
+      throw new Error("Device data changed since the preview. Review it again before restoring.");
+    }
+    const before = {
+      goals: state.goals, entries: state.entries, profile: state.profile, date: state.date,
+      localPastEntries, cloudPastEntries,
+    };
+    const existing = JSON.parse(serializedState()).entries;
+    const existingIds = new Set(existing.map((entry) => entry.id));
+    const added = preview.entries.filter((entry) => !existingIds.has(entry.id));
+    const combined = [...existing, ...added];
+    state.entries = combined.filter((entry) => entry.date === state.date);
+    localPastEntries = combined.filter((entry) => entry.date !== state.date);
+    if (byId("legacy-restore-profile").checked) {
+      if (preview.data.goals) state.goals = { ...DEFAULT_GOALS, ...preview.data.goals };
+      if (preview.data.profile) state.profile = preview.data.profile;
+    }
+    if (!saveState()) {
+      state.goals = before.goals;
+      state.entries = before.entries;
+      state.profile = before.profile;
+      state.date = before.date;
+      localPastEntries = before.localPastEntries;
+      cloudPastEntries = before.cloudPastEntries;
+      throw new Error("Couldn't save the restored data. Nothing was restored; the original is unchanged.");
+    }
+    legacyRecoveryPreview = null;
+    byId("legacy-review").hidden = true;
+    byId("legacy-restore-profile").checked = false;
+    restoredMessage = `Restored ${added.length} food ${added.length === 1 ? "entry" : "entries"}. ${preview.entries.length - added.length} matching ID(s) kept the current guest version. The original remains on this device.`;
+  } catch (error) {
+    console.error("Could not restore old device data:", error);
+    message.textContent = error.message || "Couldn't restore old device data. The original is unchanged.";
+    return;
+  }
+  try {
+    render();
+    renderGoalSetupForm();
+    message.textContent = restoredMessage;
+  } catch (error) {
+    console.error("Restored data was saved, but the display could not be refreshed:", error);
+    message.textContent = `${restoredMessage} The display could not refresh; reload this page.`;
+  }
 }
 
 function downloadDeviceData() {
@@ -547,6 +688,16 @@ function renderAccountPanel() {
   const signedIn = Boolean(currentUser);
   byId("account-signed-out").hidden = signedIn;
   byId("account-signed-in").hidden = !signedIn;
+  try {
+    byId("legacy-recovery").hidden = !legacyRecoveryAllowed() || localStorage.getItem(STORAGE_KEY) === null;
+  } catch (error) {
+    console.error("Could not check for old device data:", error);
+    byId("legacy-recovery").hidden = true;
+  }
+  if (signedIn) {
+    legacyRecoveryPreview = null;
+    byId("legacy-review").hidden = true;
+  }
   byId("account-username").textContent = currentUser?.user_metadata?.username || "MacroTracker user";
   if (!signedIn && !window.MacroMateSupabase.isConfigured()) {
     setAccountMessage("Add your Supabase project URL and public anon key as described in the README to enable accounts.", true);
@@ -1200,6 +1351,7 @@ function addEntry(product, amount) {
 
 function openAddFoodForm() {
   editingEntryId = null;
+  resetFoodProductSearch();
   const form = byId("food-form");
   form.reset();
   form.elements.amount.value = "100";
@@ -1212,6 +1364,7 @@ function openAddFoodForm() {
 
 function openEditFoodForm(entry) {
   editingEntryId = entry.id;
+  resetFoodProductSearch();
   const form = byId("food-form");
   form.reset();
   form.elements.name.value = entry.name;
@@ -1219,7 +1372,7 @@ function openEditFoodForm(entry) {
   form.elements.ingredients.value = entry.ingredients || "";
   form.elements.proteinQuality.value = entry.proteinQualityOverride || "auto";
   form.elements.amount.value = entry.amount;
-  byId("food-amount-label").textContent = entry.unit === "ml" ? "Amount (ml)" : "Amount (g)";
+  setFoodFormUnit(entry.unit === "ml" ? "ml" : "g");
   for (const key of ["calories", ...MACROS]) {
     form.elements[key].value = (Number(entry[key]) * 100 / Number(entry.amount)).toFixed(1);
   }
@@ -1246,6 +1399,88 @@ function resetFormError(id) {
   byId(id).textContent = "";
 }
 
+function resetFoodProductSearch() {
+  foodSearchGeneration += 1;
+  selectedManualProduct = null;
+  byId("food-search-section").hidden = Boolean(editingEntryId);
+  byId("food-search-results").replaceChildren();
+  byId("food-search-status").textContent = "";
+  byId("food-search-button").disabled = false;
+  setFoodFormUnit("g");
+}
+
+function setFoodFormUnit(unit) {
+  byId("food-amount-label").textContent = `Amount (${unit})`;
+  document.querySelectorAll("[data-food-basis]").forEach((label) => {
+    label.textContent = ` / 100 ${unit}`;
+  });
+}
+
+function selectFoodSearchProduct(product) {
+  const form = byId("food-form");
+  selectedManualProduct = product;
+  form.elements.name.value = product.name;
+  form.elements.brand.value = product.brand;
+  form.elements.ingredients.value = product.ingredients;
+  form.elements.proteinQuality.value = "auto";
+  form.elements.amount.value = String(product.defaultAmount || 100);
+  for (const key of ["calories", ...MACROS]) form.elements[key].value = String(product[key]);
+  setFoodFormUnit(product.unit || "g");
+  byId("food-search-results").replaceChildren();
+  const approximate = product.unit === "g" && product.volumeMl && product.defaultAmount
+    ? " Volume is approximated as 1 g/ml." : "";
+  byId("food-search-status").textContent = product.defaultAmount
+    ? `Selected ${product.name}. Check the suggested amount and nutrition against the package.${approximate}`
+    : `Selected ${product.name}. No single-portion amount was identified; enter your amount.`;
+}
+
+async function searchFoodProducts() {
+  const query = byId("food-form").elements.name.value.trim();
+  const generation = ++foodSearchGeneration;
+  const button = byId("food-search-button");
+  const results = byId("food-search-results");
+  const status = byId("food-search-status");
+  selectedManualProduct = null;
+  results.replaceChildren();
+  if (query.length < 2) {
+    status.textContent = "Enter at least two characters to search.";
+    return;
+  }
+  button.disabled = true;
+  status.textContent = "Searching Open Food Facts…";
+  try {
+    const url = new URL("https://world.openfoodfacts.org/cgi/search.pl");
+    for (const [key, value] of Object.entries({
+      search_terms: query, search_simple: "1", action: "process", json: "1", page_size: "10", fields: OPEN_FOOD_FACTS_FIELDS,
+    })) url.searchParams.set(key, value);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Open Food Facts returned ${response.status}.`);
+    const data = await response.json();
+    if (generation !== foodSearchGeneration) return;
+    if (!Array.isArray(data.products)) throw new Error("Open Food Facts returned an invalid search response.");
+    const products = data.products.map((product) => productFromOpenFoodFacts({ product }, String(product.code || ""))).filter(Boolean);
+    if (!products.length) {
+      status.textContent = "No products with complete nutrition found. Try another name or enter the food manually.";
+      return;
+    }
+    status.textContent = "Choose the matching product. Check its package and allergens.";
+    for (const product of products) {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.className = "food-search-option";
+      option.textContent = [product.name, product.brand, product.packageLabel].filter(Boolean).join(" · ");
+      option.addEventListener("click", () => selectFoodSearchProduct(product));
+      results.append(option);
+    }
+  } catch (error) {
+    if (generation !== foodSearchGeneration) return;
+    console.error("Could not search Open Food Facts:", error);
+    status.textContent = "Couldn't search Open Food Facts. Check your connection or enter the food manually.";
+  } finally {
+    if (generation === foodSearchGeneration) button.disabled = false;
+  }
+}
+
 function drinkVolumeMl(product) {
   const parseVolume = (text) => {
     const match = String(text || "").trim().match(/^(\d+(?:[.,]\d+)?)\s*(ml|cl|l)\.?$/i);
@@ -1259,6 +1494,20 @@ function drinkVolumeMl(product) {
   return parseVolume(product.quantity)
     ?? (isMultipack ? null : parseVolume(`${product.product_quantity || ""} ${product.product_quantity_unit || ""}`))
     ?? parseVolume(product.serving_size);
+}
+
+function smallPackageAmount(product, volumeMl, unit) {
+  const small = (amount) => Number.isFinite(amount) && amount >= 1 && amount <= 500 ? amount : null;
+  const parseMass = (text) => {
+    const match = String(text || "").trim().match(/^(\d+(?:[.,]\d+)?)\s*(g|kg)\.?$/i);
+    return match ? Number(match[1].replace(",", ".")) * (match[2].toLowerCase() === "kg" ? 1000 : 1) : null;
+  };
+  const isMultipack = /\d\s*[x×]\s*\d/i.test(String(product.quantity || ""));
+  const packageMass = parseMass(product.quantity)
+    ?? (isMultipack ? null : parseMass(`${product.product_quantity || ""} ${product.product_quantity_unit || ""}`));
+  if (packageMass !== null) return unit === "g" ? small(packageMass) : null;
+  if (volumeMl !== null) return small(volumeMl);
+  return unit === "g" ? small(parseMass(product.serving_size)) : null;
 }
 
 function productFromOpenFoodFacts(data, barcode) {
@@ -1277,6 +1526,8 @@ function productFromOpenFoodFacts(data, barcode) {
   const productName = product.product_name || product.product_name_en || product.abbreviated_product_name;
   if (!productName || [calories, protein, carbs, fat].some((value) => value === null)) return null;
   const volumeMl = drinkVolumeMl(product) ?? KNOWN_DRINK_VOLUMES_ML[barcode] ?? null;
+  const unit = String(product.nutrition_data_per || "").replace(/\s/g, "").toLowerCase() === "100ml" ? "ml" : "g";
+  const defaultAmount = smallPackageAmount(product, volumeMl, unit);
   return {
     name: productName,
     brand: product.brands ? product.brands.split(",")[0].trim() : "",
@@ -1288,9 +1539,10 @@ function productFromOpenFoodFacts(data, barcode) {
     allergenTags: product.allergens_tags,
     traceTags: product.traces_tags,
     barcode,
-    unit: String(product.nutrition_data_per || "").replace(/\s/g, "").toLowerCase() === "100ml" ? "ml" : "g",
-    defaultAmount: volumeMl,
+    unit,
+    defaultAmount: unit === "ml" && !volumeMl ? null : defaultAmount,
     volumeMl,
+    packageLabel: typeof product.quantity === "string" ? product.quantity : "",
     calories,
     protein,
     carbs,
@@ -1301,7 +1553,7 @@ function productFromOpenFoodFacts(data, barcode) {
 }
 
 async function lookupOpenFoodFacts(barcode) {
-  const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=code,product_name,product_name_en,abbreviated_product_name,brands,ingredients_text,ingredients_text_en,ingredients_text_sv,ingredients_text_de,ingredients_text_fr,ingredients_text_es,ingredients_text_it,ingredients_text_nl,ingredients_text_da,ingredients_text_fi,ingredients_text_nb,ingredients_tags,allergens_tags,traces_tags,nutriments,nutrition_data_per,quantity,product_quantity,product_quantity_unit,serving_size,image_front_small_url,image_url`);
+  const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=${OPEN_FOOD_FACTS_FIELDS}`);
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Open Food Facts returned ${response.status}.`);
   const data = await response.json();
@@ -1805,6 +2057,12 @@ byId("food-form").addEventListener("submit", (event) => {
     brand: String(values.brand || "").trim(),
     ingredients: String(values.ingredients || "").trim(),
     proteinQualityOverride: values.proteinQuality || "auto",
+    unit: byId("food-amount-label").textContent === "Amount (ml)" ? "ml" : "g",
+    ...(selectedManualProduct && !editingEntryId ? {
+      barcode: selectedManualProduct.barcode,
+      allergenTags: selectedManualProduct.allergenTags,
+      traceTags: selectedManualProduct.traceTags,
+    } : {}),
     ...nutrition,
   };
   if (editingEntryId) {
@@ -1832,6 +2090,18 @@ byId("barcode-form").addEventListener("submit", (event) => {
   if (!event.currentTarget.reportValidity()) return;
   lookupBarcode(new FormData(event.currentTarget).get("barcode").trim());
 });
+
+byId("food-search-button").addEventListener("click", searchFoodProducts);
+for (const field of ["name", "brand"]) {
+  byId("food-form").elements[field].addEventListener("input", () => {
+    foodSearchGeneration += 1;
+    const hadSelection = Boolean(selectedManualProduct);
+    selectedManualProduct = null;
+    byId("food-search-button").disabled = false;
+    byId("food-search-results").replaceChildren();
+    byId("food-search-status").textContent = hadSelection ? "Product selection cleared. Check nutrition and allergens." : "";
+  });
+}
 
 byId("camera-start").addEventListener("click", startCamera);
 
@@ -1960,6 +2230,9 @@ byId("show-create-account").addEventListener("click", () => showAccountAuthPanel
 byId("show-sign-in").addEventListener("click", () => showAccountAuthPanel("signin"));
 byId("show-password-recovery").addEventListener("click", () => showAccountAuthPanel("recovery"));
 byId("back-to-sign-in").addEventListener("click", () => showAccountAuthPanel("signin"));
+
+byId("legacy-review-button").addEventListener("click", reviewLegacyRecovery);
+byId("legacy-restore-button").addEventListener("click", restoreLegacyRecovery);
 
 byId("retry-sync-button").addEventListener("click", async () => {
   const button = byId("retry-sync-button");

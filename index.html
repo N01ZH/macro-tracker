@@ -7,15 +7,15 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261217-24">
-    <script src="supabase-config.js?v=20261217-24" defer></script>
-    <script src="username-utils.js?v=20261217-24" defer></script>
-    <script src="supabase-client.js?v=20261217-24" defer></script>
-    <script src="goal-targets.js?v=20261217-24" defer></script>
-    <script src="protein-quality.js?v=20261217-24" defer></script>
-    <script src="food-data-central.js?v=20261217-24" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261217-24" defer></script>
-    <script src="app.js?v=20261217-24" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261217-25">
+    <script src="supabase-config.js?v=20261217-25" defer></script>
+    <script src="username-utils.js?v=20261217-25" defer></script>
+    <script src="supabase-client.js?v=20261217-25" defer></script>
+    <script src="goal-targets.js?v=20261217-25" defer></script>
+    <script src="protein-quality.js?v=20261217-25" defer></script>
+    <script src="food-data-central.js?v=20261217-25" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261217-25" defer></script>
+    <script src="app.js?v=20261217-25" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -321,6 +321,12 @@
         </div>
         <form id="food-form">
           <label>Food name<input name="name" required maxlength="100" placeholder="e.g. Greek yogurt"></label>
+          <div id="food-search-section">
+            <button class="button button-secondary button-wide" id="food-search-button" type="button">Find product by name</button>
+            <p class="form-note">Search sends the food name to Open Food Facts. Choose the exact product and check its label.</p>
+            <p class="account-message" id="food-search-status" role="status" aria-live="polite"></p>
+            <div id="food-search-results"></div>
+          </div>
           <label>Brand (optional)<input name="brand" maxlength="100" placeholder="e.g. Example Foods"></label>
           <label>Ingredients (optional)<textarea name="ingredients" maxlength="2000" rows="2" placeholder="Paste the product ingredients to improve the protein estimate"></textarea></label>
           <label>Protein quality estimate
@@ -332,15 +338,15 @@
           </label>
           <p class="form-note">Automatic estimates look for signals such as collagen, gelatin, or added free-form amino acids. Nutrition labels may not show enough detail, so you can adjust this.</p>
           <div class="form-grid">
-            <label><span id="food-amount-label">Amount (g)</span><input name="amount" type="number" min="1" max="5000" step="1" value="100" required></label>
-            <label>Calories / 100 g<input name="calories" type="number" min="0" max="1000" step="0.1" placeholder="e.g. 120" required></label>
+            <label><span id="food-amount-label">Amount (g)</span><input name="amount" type="number" min="1" max="5000" step="any" value="100" required></label>
+            <label>Calories<span data-food-basis> / 100 g</span><input name="calories" type="number" min="0" max="1000" step="any" placeholder="e.g. 120" required></label>
           </div>
           <div class="form-grid three">
-            <label>Protein / 100 g<input name="protein" type="number" min="0" max="100" step="0.1" placeholder="0" required></label>
-            <label>Carbs / 100 g<input name="carbs" type="number" min="0" max="100" step="0.1" placeholder="0" required></label>
-            <label>Fat / 100 g<input name="fat" type="number" min="0" max="100" step="0.1" placeholder="0" required></label>
+            <label>Protein<span data-food-basis> / 100 g</span><input name="protein" type="number" min="0" max="100" step="any" placeholder="0" required></label>
+            <label>Carbs<span data-food-basis> / 100 g</span><input name="carbs" type="number" min="0" max="100" step="any" placeholder="0" required></label>
+            <label>Fat<span data-food-basis> / 100 g</span><input name="fat" type="number" min="0" max="100" step="any" placeholder="0" required></label>
           </div>
-          <p class="form-note">Enter nutrition values per 100 g. We'll adjust them to your portion.</p>
+          <p class="form-note">Enter nutrition values per 100 g or 100 ml as shown. We'll adjust them to your portion.</p>
           <p class="form-error" id="food-form-error" role="alert"></p>
           <button class="button button-primary button-wide" id="food-submit-button" type="submit">Add to today's log</button>
         </form>
@@ -428,6 +434,18 @@
                 <button class="button button-primary button-wide" type="submit">Set new password</button>
               </form>
             </div>
+            <section id="legacy-recovery" hidden aria-labelledby="legacy-recovery-title">
+              <h3 id="legacy-recovery-title">Old device data</h3>
+              <p class="form-note">Data from an older version exists on this browser. It may belong to someone else. Review it only if you recognize it.</p>
+              <button class="button button-secondary button-wide" id="legacy-review-button" type="button">Review old device data</button>
+              <div id="legacy-review" hidden>
+                <p id="legacy-preview" class="form-note"></p>
+                <p class="form-note">Restoring adds foods to your guest log and keeps existing foods with matching IDs. Signing in later may sync them to that account. The old data stays on this device.</p>
+                <label class="legacy-restore-option"><input id="legacy-restore-profile" type="checkbox"> Also restore available goals and profile, replacing current guest settings</label>
+                <button class="button button-primary button-wide" id="legacy-restore-button" type="button">This is my data: restore to guest log</button>
+              </div>
+              <p id="legacy-recovery-message" class="account-message" role="status" aria-live="polite"></p>
+            </section>
           </div>
           <div id="account-signed-in" hidden>
             <div class="signed-in-card">

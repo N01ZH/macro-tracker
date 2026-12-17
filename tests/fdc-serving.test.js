@@ -78,6 +78,16 @@ test("does not default to implausible USDA serving volumes", () => {
   assert.equal(product.defaultAmount, null);
 });
 
+test("uses a small USDA serving in grams without defaulting to a large one", () => {
+  const food = {
+    description: "Food", servingSize: 60, servingSizeUnit: "g",
+    labelNutrients: { calories: { value: 100 }, protein: { value: 5 }, carbohydrates: { value: 10 }, fat: { value: 2 } },
+  };
+  assert.equal(productFromFoodDataCentral(food, "123").defaultAmount, 60);
+  food.servingSize = 1000;
+  assert.equal(productFromFoodDataCentral(food, "123").defaultAmount, null);
+});
+
 test("rejects incomplete milliliter nutrition rather than assuming missing macros are zero", () => {
   const product = productFromFoodDataCentral({
     description: "Test drink",
