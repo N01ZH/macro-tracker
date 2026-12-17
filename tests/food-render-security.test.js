@@ -15,6 +15,7 @@ test("food units cannot inject HTML into the food log", () => {
     replaceChildren(...children) { this.children = children; },
     querySelector() { return { textContent: "" }; },
   });
+
   const context = vm.createContext({
     window: { MacroMateSupabase: { peekSession: () => null }, MacroTrackerProteinQuality: proteinQuality },
     localStorage: { getItem: () => null },
@@ -43,4 +44,44 @@ test("food units cannot inject HTML into the food log", () => {
   const html = elements.get("food-list").children[0].innerHTML;
   assert.doesNotMatch(html, /<img|onerror/);
   assert.match(html, /100 g/);
+});
+
+test("food badges follow current allergies and distinguish declared, possible and unknown", () => {
+  const elements = new Map();
+  const element = () => ({
+    style: {}, setAttribute() {},
+    replaceChildren(...children) { this.children = children; },
+    querySelector() { return { textContent: "" }; },
+  });
+  const context = vm.createContext({
+    window: { MacroMateSupabase: { peekSession: () => null }, MacroTrackerProteinQuality: proteinQuality },
+    localStorage: { getItem: () => null },
+    document: {
+      getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
+      createElement: element,
+    },
+    Date, Intl, console, setTimeout, clearTimeout,
+  });
+  const source = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
+  vm.runInContext(source.slice(0, source.indexOf('byId("add-food-button").addEventListener')), context);
+  vm.runInContext(`state.entries = [
+    { id: "1", date: state.date, name: "Food", amount: 100, calories: 1, protein: 1, carbs: 1, fat: 1,
+      allergenTags: ["en:milk"], traceTags: ["en:peanuts"], ingredients: "soy" }
+  ]; state.profile = { allergies: ["milk"] }; render();`, context);
+  const html = () => elements.get("food-list").children[0].innerHTML;
+  assert.match(html(), />Allergic</);
+  vm.runInContext('state.profile.allergies = ["milk", "peanuts"]; render()', context);
+  assert.match(html(), />Allergic</);
+  assert.match(html(), />Possible allergen</);
+  vm.runInContext('state.profile.allergies = ["peanuts"]; render()', context);
+  assert.match(html(), />Possible allergen</);
+  assert.doesNotMatch(html(), />Allergic</);
+  vm.runInContext('state.profile.allergies = ["soybeans"]; render()', context);
+  assert.match(html(), />Possible allergen</);
+  vm.runInContext('state.profile.allergies = ["eggs"]; render()', context);
+  assert.match(html(), />Safety unknown</);
+  vm.runInContext('state.entries[0] = { ...state.entries[0], allergenTags: null, traceTags: null, ingredients: "" }; render()', context);
+  assert.match(html(), />Safety unknown</);
+  vm.runInContext('state.profile.allergies = []; render()', context);
+  assert.doesNotMatch(html(), /allergen-badge/);
 });

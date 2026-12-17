@@ -20,13 +20,17 @@ When Open Food Facts supplies a drink's package or serving volume, or USDA suppl
 
 ## Deploy with GitHub Pages
 
-The workflow in `.github/workflows/pages.yml` deploys the site on every push to `main`. In the repository's **Settings → Pages**, choose **GitHub Actions** as the build and deployment source if Pages is not already enabled. GitHub Pages availability for private repositories depends on the account plan.
+The workflow in `.github/workflows/pages.yml` deploys the site on every push to `main`. Update the local asset version query strings in `index.html` when publishing changes so browsers request matching files. If an old page remains open after an update, reload it; do not clear browser data, which may contain unsynced logs. In the repository's **Settings → Pages**, choose **GitHub Actions** as the build and deployment source if Pages is not already enabled. GitHub Pages availability for private repositories depends on the account plan.
 
 ## Data and privacy
 
 Guest food entries, goals, allergy selections, and any personalized profile details are kept in local browser storage and are not synced between devices. Signed-in account data, including sensitive allergy selections, is stored in Supabase behind user-specific row-level security and cached locally. Barcode lookups send the barcode to Open Food Facts and, if no match is found there, USDA FoodData Central; allergy selections are not sent to these providers.
 
 Select common allergies in Goals to display warnings when a scanned or manually entered barcode matches declared allergens, possible traces, or ingredient text. Product information may be incomplete, outdated, or in a language not recognized by the matching rules; a missing warning does not mean a product is safe. Always check the package and consult a health professional if unsure. Products remain addable after a warning.
+
+Logged foods show **Allergic** only for a matching declared allergen, **Possible allergen** for trace or ingredient-text matches, and **Safety unknown** when no match is found. These labels reflect the currently selected allergies and are not a safety determination. Available product allergen and trace tags are saved with the entry, including through edits and account sync; older and manually entered foods may lack them.
+
+Appearance offers Black & orange, Gray, and Girly Pop. An existing Extra dark preference moves to Black & orange.
 
 ## Accounts and cross-device sync
 

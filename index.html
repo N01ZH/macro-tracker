@@ -7,15 +7,15 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css">
-    <script src="supabase-config.js" defer></script>
-    <script src="username-utils.js" defer></script>
-    <script src="supabase-client.js" defer></script>
-    <script src="goal-targets.js" defer></script>
-    <script src="protein-quality.js" defer></script>
-    <script src="food-data-central.js" defer></script>
-    <script src="third_party/html5-qrcode.min.js" defer></script>
-    <script src="app.js" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261217-2">
+    <script src="supabase-config.js?v=20261217-2" defer></script>
+    <script src="username-utils.js?v=20261217-2" defer></script>
+    <script src="supabase-client.js?v=20261217-2" defer></script>
+    <script src="goal-targets.js?v=20261217-2" defer></script>
+    <script src="protein-quality.js?v=20261217-2" defer></script>
+    <script src="food-data-central.js?v=20261217-2" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261217-2" defer></script>
+    <script src="app.js?v=20261217-2" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -224,7 +224,13 @@
         </div>
         <div class="settings-panel" id="settings-panel-goals" role="tabpanel" aria-labelledby="settings-tab-goals" data-settings-panel="goals">
           <form id="goals-form">
-            <fieldset id="goals-fields" disabled>
+            <div class="goals-summary" id="goals-summary" aria-label="Daily goals">
+              <div><span>Calories</span><strong id="summary-calories"></strong><small>kcal</small></div>
+              <div><span>Protein</span><strong id="summary-protein"></strong><small>g</small></div>
+              <div><span>Carbs</span><strong id="summary-carbs"></strong><small>g</small></div>
+              <div><span>Fat</span><strong id="summary-fat"></strong><small>g</small></div>
+            </div>
+            <fieldset id="goals-fields" disabled hidden>
             <label>Calories (kcal)<input name="calories" type="number" min="500" max="10000" step="50" required></label>
             <div class="form-grid three">
               <label>Protein (g)<input name="protein" type="number" min="1" max="1000" step="1" required></label>
@@ -305,25 +311,31 @@
                 <button class="button button-secondary" id="cancel-goal-profile-edit" type="button" hidden>Cancel</button>
               </div>
             </form>
-            <form id="allergy-form" class="allergy-settings">
-              <fieldset>
-                <legend>Allergies</legend>
-                <p class="form-note">Select common allergens to get scan warnings, including possible traces. Saved on this device and synced to your account when signed in.</p>
-                <div id="allergy-options" class="allergy-options"></div>
-              </fieldset>
-              <button class="button button-secondary" type="submit">Save allergies</button>
-            </form>
+            <div class="allergy-settings">
+              <h3>Allergies</h3>
+              <div class="allergy-summary" id="allergy-summary"></div>
+              <button class="text-button" id="change-allergies" type="button">Change allergies</button>
+              <form id="allergy-form" hidden>
+                <fieldset>
+                  <legend class="sr-only">Select allergies</legend>
+                  <p class="form-note">Select common allergens to get scan warnings, including possible traces. Saved on this device and synced to your account when signed in.</p>
+                  <div id="allergy-options" class="allergy-options"></div>
+                </fieldset>
+                <div class="account-actions">
+                  <button class="button button-primary" type="submit">Save allergies</button>
+                  <button class="button button-secondary" id="cancel-allergies" type="button">Cancel</button>
+                </div>
+              </form>
+            </div>
           </section>
         </div>
         <div class="settings-panel" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" data-settings-panel="appearance" hidden>
-          <label>Appearance
-            <select id="theme-select">
-              <option value="light">Black &amp; orange</option>
-              <option value="dark">Extra dark</option>
-              <option value="gray">Gray</option>
-              <option value="girly">Girly Pop</option>
-            </select>
-          </label>
+          <fieldset class="theme-choices" id="theme-choices">
+            <legend>Appearance</legend>
+            <label class="theme-choice"><input id="theme-light" type="radio" name="theme" value="light"><span>Black &amp; orange</span></label>
+            <label class="theme-choice"><input id="theme-gray" type="radio" name="theme" value="gray"><span>Gray</span></label>
+            <label class="theme-choice"><input id="theme-girly" type="radio" name="theme" value="girly"><span>Girly Pop</span></label>
+          </fieldset>
         </div>
         <div class="settings-panel" id="settings-panel-account" role="tabpanel" aria-labelledby="settings-tab-account" data-settings-panel="account" hidden>
           <p class="form-note account-note">Create an account to sync your food log and goals across devices. You can keep using MacroTracker without signing in.</p>

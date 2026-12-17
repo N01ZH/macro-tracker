@@ -11,6 +11,8 @@ function createApp() {
   const elements = new Map();
   const stored = new Map();
   const themeColor = { content: "" };
+  const themes = ["light", "gray", "girly"].map((value) => ({ value, checked: false }));
+  const allergies = ["milk", "peanuts"].map((value) => ({ value, checked: false }));
   const element = () => ({
     hidden: false, disabled: false, textContent: "", value: "", handlers: {},
     addEventListener(type, handler) { this.handlers[type] = handler; },
@@ -22,6 +24,7 @@ function createApp() {
   };
   get("goals-form").elements = Object.fromEntries(["calories", "protein", "carbs", "fat"].map((key) => [key, element()]));
   get("weight-form").elements = { weightKg: element() };
+  get("allergy-options").querySelectorAll = (selector) => selector === "input:checked" ? allergies.filter((input) => input.checked) : allergies;
   get("goal-setup-form").values = {
     birthDate: "1990-01-01", sex: "male", heightCm: "180", weightKg: "80",
     activityLevel: "moderate", trainingType: "strength", weightGoal: "maintain",
@@ -29,7 +32,7 @@ function createApp() {
   const context = vm.createContext({
     window: { MacroMateSupabase: { peekSession: () => null }, MacroMateGoalTargets: goalTargets },
     localStorage: { getItem: (key) => stored.get(key) || null, setItem: (key, value) => stored.set(key, value) },
-    document: { getElementById: get, documentElement: { dataset: {} }, querySelector: () => themeColor },
+    document: { getElementById: get, documentElement: { dataset: {} }, querySelector: () => themeColor, querySelectorAll: () => themes },
     FormData: class {
       constructor(form) { this.values = form.values; }
       [Symbol.iterator]() { return Object.entries(this.values)[Symbol.iterator](); }
@@ -41,6 +44,7 @@ function createApp() {
   vm.runInContext("saveState = () => {}; render = () => {}; renderGoalSetupForm = () => {}; showToast = () => {}; setAccountMessage = () => {}; closeModal = () => {};", context);
   const sections = [
     ['byId("change-goals").addEventListener', "for (const allergen of ALLERGENS)"],
+    ['byId("change-allergies").addEventListener', 'byId("change-weight").addEventListener'],
     ['byId("change-weight").addEventListener', 'document.querySelectorAll("[data-close]")'],
     ['byId("goals-form").addEventListener', 'byId("account-auth-form").addEventListener'],
     ['byId("goal-setup-form").addEventListener', 'byId("food-list").addEventListener'],
@@ -49,7 +53,7 @@ function createApp() {
     const from = source.indexOf(start);
     vm.runInContext(source.slice(from, source.indexOf(end, from)), context);
   }
-  return { context, get, stored };
+  return { context, get, stored, themes, allergies };
 }
 
 function trigger(element, type) {
@@ -60,11 +64,33 @@ test("daily goals stay locked until changed and cancel restores values", () => {
   const app = createApp();
   vm.runInContext("resetGoalsForm()", app.context);
   assert.equal(app.get("goals-fields").disabled, true);
+  assert.equal(app.get("goals-summary").hidden, false);
+  assert.equal(app.get("summary-calories").textContent, "2,000");
   trigger(app.get("change-goals"), "click");
+  assert.equal(app.get("goals-summary").hidden, true);
   app.get("goals-form").elements.calories.value = "2500";
   trigger(app.get("cancel-goals"), "click");
   assert.equal(app.get("goals-fields").disabled, true);
   assert.equal(app.get("goals-form").elements.calories.value, 2000);
+});
+
+test("allergies change, cancel, and save restore summaries and rerender", () => {
+  const app = createApp();
+  vm.runInContext('state.profile = { allergies: ["milk"] }; render = () => { globalThis.renders = (globalThis.renders || 0) + 1; }; renderAllergySettings()', app.context);
+  assert.equal(app.get("allergy-summary").textContent, "Milk");
+  trigger(app.get("change-allergies"), "click");
+  app.allergies[0].checked = false;
+  app.allergies[1].checked = true;
+  trigger(app.get("cancel-allergies"), "click");
+  assert.equal(app.allergies[0].checked, true);
+  assert.equal(app.get("allergy-form").hidden, true);
+  trigger(app.get("change-allergies"), "click");
+  app.allergies[0].checked = false;
+  app.allergies[1].checked = true;
+  trigger(app.get("allergy-form"), "submit");
+  assert.equal(app.get("allergy-summary").textContent, "Peanuts");
+  assert.equal(vm.runInContext("state.profile.allergies[0]", app.context), "peanuts");
+  assert.equal(app.context.renders, 1);
 });
 
 test("saving edited daily goals locks the form", () => {
@@ -77,13 +103,15 @@ test("saving edited daily goals locks the form", () => {
   assert.equal(app.get("goals-fields").disabled, true);
 });
 
-test("existing and new theme preferences survive initialization", () => {
+test("theme preferences survive initialization and legacy dark migrates safely", () => {
   const app = createApp();
   for (const theme of ["light", "dark", "gray", "girly"]) {
     app.stored.set("macromate.theme", theme);
     vm.runInContext("initializeTheme()", app.context);
-    assert.equal(app.context.document.documentElement.dataset.theme, theme);
-    assert.equal(app.get("theme-select").value, theme);
+    const expected = theme === "dark" ? "light" : theme;
+    assert.equal(app.context.document.documentElement.dataset.theme, expected);
+    assert.equal(app.stored.get("macromate.theme"), expected);
+    assert.deepEqual(app.themes.filter((input) => input.checked).map((input) => input.value), [expected]);
   }
 });
 

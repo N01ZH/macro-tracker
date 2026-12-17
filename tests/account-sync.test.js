@@ -96,6 +96,23 @@ test("allergy selections are synced in the profile and refreshed from another de
   assert.equal(vm.runInContext("state.profile.allergies[0]", app.context), "eggs");
 });
 
+test("barcode allergen metadata survives logging, editing, local storage and sync", async () => {
+  const app = createAccountApp({ remote: { revision: "first", entries: [], goals: {}, profile: null } });
+  await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context);
+  vm.runInContext(`addEntry({ name: "Food", ingredients: "soy", allergenTags: ["en:milk"],
+    traceTags: ["en:peanuts"], calories: 1, protein: 1, carbs: 1, fat: 1 }, 100);
+    state.entries[0] = updateFoodEntry(state.entries[0], { name: "Food", brand: "", ingredients: "soy",
+      proteinQualityOverride: "auto", calories: 1, protein: 1, carbs: 1, fat: 1 }, 200);
+    saveState(); clearTimeout(cloudSyncTimer);`, app.context);
+  const local = JSON.parse(app.stored.get("macromate.v1.account.user-1")).entries[0];
+  assert.deepEqual(local.allergenTags, ["en:milk"]);
+  assert.deepEqual(local.traceTags, ["en:peanuts"]);
+  await vm.runInContext("queueAccountSync()", app.context);
+  assert.deepEqual(Array.from(app.writes[0][0].entries[0].allergenTags), ["en:milk"]);
+  assert.deepEqual(Array.from(app.writes[0][0].entries[0].traceTags), ["en:peanuts"]);
+  assert.deepEqual(Array.from(vm.runInContext('assessAllergens(loadState(activeStorageKey).entries[0], ["milk", "peanuts"]).possible', app.context)), ["Peanuts"]);
+});
+
 test("account refresh waits while settings are open to protect unsaved edits", async () => {
   let remote = { revision: "first", entries: [], goals: { calories: 2000 }, profile: null };
   const app = createAccountApp({ get: async () => remote });
