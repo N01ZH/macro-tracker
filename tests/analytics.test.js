@@ -16,11 +16,14 @@ function createAnalyticsApp() {
       MacroMateGoalTargets: goalTargets,
       MacroTrackerProteinQuality: proteinQuality,
     },
+    navigator: {},
     localStorage: { getItem: () => null, setItem() {} },
     document: {
       getElementById(id) {
         if (!elements.has(id)) elements.set(id, {
-          hidden: false, textContent: "", innerHTML: "", style: {}, setAttribute() {},
+          hidden: false, textContent: "", innerHTML: "", value: "", style: {},
+          classList: { add() {}, remove() {} },
+          setAttribute() {}, focus() { this.focused = true; }, select() { this.selected = true; },
         });
         return elements.get(id);
       },
@@ -160,4 +163,67 @@ test("weekly view includes the seventh completed day and excludes today", () => 
   assert.equal((chart.match(/class="chart-column"/g) || []).length, 7);
   assert.doesNotMatch(chart, /Protein: 7%/);
   assert.match(app.elements.get("analytics-summary").innerHTML, /100 g/);
+});
+
+test("ChatGPT summary includes goals and explains when the selected range has no logs", () => {
+  const app = createAnalyticsApp();
+  vm.runInContext('analyticsRange = "week"; renderAnalytics();', app.context);
+
+  const summary = vm.runInContext("analyticsSummaryText", app.context);
+  assert.match(summary, /Week \(/);
+  assert.match(summary, /Logged days: 0/);
+  assert.match(summary, /no logged-day average \(daily goal: 2,000 kcal\)/);
+  assert.match(summary, /days without food entries are excluded/);
+  assert.match(summary, /general information, not medical advice/);
+});
+
+test("ChatGPT summary averages the selected date range over logged days only", () => {
+  const app = createAnalyticsApp();
+  const today = new Date();
+  const yesterday = localDateKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1));
+  const todayKey = localDateKey(today);
+  app.context.yesterday = yesterday;
+  app.context.todayKey = todayKey;
+  vm.runInContext(`
+    localPastEntries = [{ id: "yesterday", date: yesterday, name: "Private food name", calories: 100, protein: 10, carbs: 20, fat: 3 }];
+    state.entries = [{ id: "today", date: todayKey, name: "Another private food", calories: 300, protein: 30, carbs: 40, fat: 7 }];
+    analyticsRange = "week";
+    renderAnalytics();`, app.context);
+  assert.match(vm.runInContext("analyticsSummaryText", app.context), /Logged days: 1/);
+  assert.match(vm.runInContext("analyticsSummaryText", app.context), /Calories: 100 kcal\/day .*5% of goal/);
+
+  vm.runInContext('analyticsRange = "month"; renderAnalytics();', app.context);
+  assert.match(vm.runInContext("analyticsSummaryText", app.context), /Month \(/);
+  assert.match(vm.runInContext("analyticsSummaryText", app.context), /Logged days: 2/);
+  assert.match(vm.runInContext("analyticsSummaryText", app.context), /Calories: 200 kcal\/day .*10% of goal/);
+  assert.doesNotMatch(vm.runInContext("analyticsSummaryText", app.context), /Private food/);
+});
+
+test("clipboard failure reveals and selects the manual-copy summary", async () => {
+  const app = createAnalyticsApp();
+  vm.runInContext("renderAnalytics();", app.context);
+  app.context.navigator.clipboard = { writeText: async () => { throw new Error("denied"); } };
+
+  await vm.runInContext("copyAnalyticsSummary()", app.context);
+
+  const fallback = app.elements.get("analytics-copy-fallback");
+  assert.equal(fallback.hidden, false);
+  assert.equal(fallback.value, vm.runInContext("analyticsSummaryText", app.context));
+  assert.equal(fallback.focused, true);
+  assert.equal(fallback.selected, true);
+  assert.match(app.elements.get("analytics-copy-status").textContent, /Select and copy/);
+});
+
+test("clipboard success confirms the copy and hides the manual fallback", async () => {
+  const app = createAnalyticsApp();
+  vm.runInContext("renderAnalytics();", app.context);
+  let copied = "";
+  app.context.navigator.clipboard = { writeText: async (text) => { copied = text; } };
+
+  await vm.runInContext("copyAnalyticsSummary()", app.context);
+
+  assert.equal(copied, vm.runInContext("analyticsSummaryText", app.context));
+  assert.equal(app.elements.get("analytics-copy-fallback").hidden, true);
+  assert.equal(app.elements.get("analytics-copy-label").hidden, true);
+  assert.equal(app.elements.get("toast").textContent, "Summary copied. Paste it into ChatGPT.");
 });

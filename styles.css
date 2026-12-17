@@ -236,6 +236,10 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 .range-tab.active { background: white; color: var(--green-dark); box-shadow: 0 1px 3px #1d2c2812; }
 .metric-select-label { display: flex; align-items: center; gap: 9px; color: #768178; font-size: 11px; font-weight: 600; }
 .metric-select-label select { min-width: 130px; height: 38px; padding: 0 10px; border: 1px solid #e3e8e1; border-radius: 7px; background: white; color: var(--ink); font-size: 11px; }
+.analytics-share { display: grid; justify-items: start; gap: 8px; margin: 0 0 14px; }
+.analytics-copy-status { margin: 0; color: #69756e; font-size: 11px; }
+.analytics-copy-label { color: #69756e; font-size: 11px; font-weight: 600; }
+.analytics-copy-fallback { width: 100%; min-height: 180px; padding: 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); font: 12px/1.5 "Segoe UI", Arial, sans-serif; resize: vertical; }
 .analytics-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 14px; }
 .analytics-stat { display: grid; gap: 7px; padding: 15px 17px; border: 1px solid var(--line); border-radius: 11px; background: var(--paper); }
 .analytics-stat span { color: #87928a; font-size: 10px; }

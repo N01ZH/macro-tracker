@@ -54,6 +54,7 @@ let editingGoalProfile = false;
 let editingAllergies = false;
 let analyticsRange = "week";
 let analyticsMetric = "all";
+let analyticsSummaryText = "";
 
 const byId = (id) => document.getElementById(id);
 const modals = ["food-modal", "scanner-modal", "settings-modal"].map(byId);
@@ -536,6 +537,30 @@ function keyFromDate(date) {
   return getLocalDateKey(date);
 }
 
+function buildAnalyticsSummary(loggedDays, start, end, range) {
+  const rangeLabel = { week: "Week", month: "Month", lifetime: "Lifetime" }[range] || "Selected period";
+  const lines = [
+    `MacroTracker nutrition summary — ${rangeLabel} (${keyFromDate(start)} to ${keyFromDate(end)})`,
+    `Logged days: ${loggedDays.length}`,
+    "Average per logged day compared with daily goals:",
+  ];
+  for (const [key, metric] of Object.entries(ANALYTICS_METRICS)) {
+    const goal = Number(state.goals[key]) || DEFAULT_GOALS[key];
+    if (!loggedDays.length) {
+      lines.push(`${metric.label}: no logged-day average (daily goal: ${fmt(goal)} ${metric.unit})`);
+      continue;
+    }
+    const average = loggedDays.reduce((sum, [, totals]) => sum + totals[key], 0) / loggedDays.length;
+    const percent = Math.round((average / goal) * 100);
+    lines.push(`${metric.label}: ${fmt(average)} ${metric.unit}/day (daily goal: ${fmt(goal)} ${metric.unit}; ${percent}% of goal)`);
+  }
+  lines.push(
+    "Averages include logged days only; days without food entries are excluded.",
+    "Based on this summary, what practical nutrition adjustments might help me move toward my goals? Give general information, not medical advice.",
+  );
+  return lines.join("\n");
+}
+
 function renderAnalytics() {
   const entries = allFoodEntries();
   const today = dateFromKey(state.date) || new Date();
@@ -572,6 +597,9 @@ function renderAnalytics() {
   }
 
   const loggedDays = [...totalsByDate.entries()].sort(([a], [b]) => a.localeCompare(b));
+  analyticsSummaryText = buildAnalyticsSummary(loggedDays, start, end, analyticsRange);
+  const fallback = byId("analytics-copy-fallback");
+  if (!fallback.hidden) fallback.value = analyticsSummaryText;
   const metrics = analyticsMetric === "all" ? Object.keys(ANALYTICS_METRICS) : [analyticsMetric];
   const goals = Object.fromEntries(metrics.map((key) => [key, Number(state.goals[key]) || DEFAULT_GOALS[key]]));
   byId("analytics-summary").innerHTML = metrics.map((key) => {
@@ -663,6 +691,27 @@ function renderAnalytics() {
   }, 0);
   const lowQualityPercent = periodProtein ? Math.round((lowerQualityProtein / periodProtein) * 100) : 0;
   byId("analytics-quality").innerHTML = `<strong>Protein source estimate</strong><span>${fmt(lowerQualityProtein)} g flagged as potentially lower-quality (${lowQualityPercent}% of logged protein).</span>`;
+}
+
+async function copyAnalyticsSummary() {
+  const fallback = byId("analytics-copy-fallback");
+  const status = byId("analytics-copy-status");
+  fallback.value = analyticsSummaryText;
+  try {
+    const clipboard = globalThis.navigator?.clipboard;
+    if (!clipboard?.writeText) throw new Error("Clipboard access is unavailable.");
+    await clipboard.writeText(analyticsSummaryText);
+    fallback.hidden = true;
+    byId("analytics-copy-label").hidden = true;
+    status.textContent = "";
+    showToast("Summary copied. Paste it into ChatGPT.");
+  } catch {
+    fallback.hidden = false;
+    byId("analytics-copy-label").hidden = false;
+    fallback.focus();
+    fallback.select();
+    status.textContent = "Clipboard access is unavailable. Select and copy the summary above.";
+  }
 }
 
 function render() {
@@ -1698,6 +1747,8 @@ byId("analytics-metric").addEventListener("change", (event) => {
   analyticsMetric = event.currentTarget.value;
   renderAnalytics();
 });
+
+byId("copy-analytics-summary").addEventListener("click", copyAnalyticsSummary);
 
 window.addEventListener("focus", () => {
   refreshDate();
