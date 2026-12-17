@@ -79,7 +79,7 @@ test("food badges follow current allergies and distinguish declared, possible an
   vm.runInContext('state.profile.allergies = ["soybeans"]; render()', context);
   assert.match(html(), />Possible allergen</);
   vm.runInContext('state.profile.allergies = ["eggs"]; render()', context);
-  assert.match(html(), />Safety unknown</);
+  assert.doesNotMatch(html(), />Safety unknown</);
   vm.runInContext('state.entries[0] = { ...state.entries[0], allergenTags: null, traceTags: null, ingredients: "" }; render()', context);
   assert.match(html(), />Safety unknown</);
   vm.runInContext('state.profile.allergies = []; render()', context);

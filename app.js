@@ -737,8 +737,59 @@ function renderAnalytics() {
   byId("analytics-quality").innerHTML = `<strong>Protein source estimate</strong><span>${fmt(lowerQualityProtein)} g flagged as potentially lower-quality (${lowQualityPercent}% of logged protein).</span>`;
 }
 
+const PACE_START_HOUR = 7;
+const PACE_END_HOUR = 22;
+
+function dayProgress(now = new Date()) {
+  const hour = now.getHours() + now.getMinutes() / 60;
+  return Math.min(1, Math.max(0, (hour - PACE_START_HOUR) / (PACE_END_HOUR - PACE_START_HOUR)));
+}
+
+function paceText(total, goal, unit) {
+  const expected = goal * dayProgress();
+  const diff = Math.round(total - expected);
+  if (dayProgress() >= 1) return total >= goal * 0.95 ? "Goal reached for the day" : `${fmt(goal - total)} ${unit} short of goal`;
+  if (Math.abs(diff) <= goal * 0.08) return `On pace (about ${fmt(expected)} ${unit} expected by now)`;
+  return diff > 0
+    ? `Ahead of pace by ${fmt(diff)} ${unit} (${fmt(expected)} expected by now)`
+    : `Behind pace by ${fmt(-diff)} ${unit} (${fmt(expected)} expected by now)`;
+}
+
+function renderPace(totals) {
+  const units = { calories: "kcal", protein: "g", carbs: "g", fat: "g" };
+  for (const key of Object.keys(units)) {
+    const goal = Number(state.goals[key]) || DEFAULT_GOALS[key];
+    const el = byId(`${key}-pace`);
+    if (el) el.textContent = paceText(totals[key], goal, units[key]);
+  }
+}
+
+function renderAdvice() {
+  const goal = Number(state.goals.calories) || DEFAULT_GOALS.calories;
+  const total = state.entries.reduce((sum, entry) => sum + (Number(entry.calories) || 0), 0);
+  const expected = goal * Math.max(dayProgress(), 0.25);
+  const ratio = expected ? total / expected : 0;
+  let headline = "On track";
+  let emoji = "✅";
+  let text = "You're right on track with today's calorie goal. Keep it up!";
+  if (!state.entries.length) {
+    emoji = "📝";
+    text = "Nothing logged yet today. Add a meal to get advice.";
+  } else if (ratio > 1.1) {
+    headline = "Fatmaxing";
+    emoji = "🍔📈";
+    text = `You're ${fmt(total - expected)} kcal ahead of where you'd be by now. Consider lighter options or a walk. 🚶`;
+  } else if (ratio < 0.7) {
+    headline = "Starvmaxing";
+    emoji = "🥗🍽️";
+    text = `You're ${fmt(expected - total)} kcal behind where you'd be by now. Remember to eat enough to fuel your day.`;
+  }
+  byId("analytics-advice").innerHTML = `<strong>${emoji} ${headline}</strong><span>${text}</span>`;
+}
+
 function render() {
   refreshAgeAdjustedGoals();
+  renderAdvice();
   const date = new Date(`${state.date}T12:00:00`);
   byId("today-label").textContent = `Today, ${dateLabel(date, { month: "short", day: "numeric" })}`;
   byId("date-full").textContent = dateLabel(date, { weekday: "short", month: "short", day: "numeric" });
@@ -756,6 +807,8 @@ function render() {
     });
     return sum + (estimate.quality === "low" ? Number(entry.protein) || 0 : 0);
   }, 0);
+
+  renderPace(totals);
 
   for (const key of ["calories", ...MACROS]) {
     const goal = Number(state.goals[key]) || DEFAULT_GOALS[key];
@@ -801,10 +854,10 @@ function render() {
     if (selections.length) {
       if (assessment.declared.length) badge += '<span class="allergen-badge allergen-badge-declared" title="Declared allergen match. Check the package.">Allergic</span>';
       if (assessment.possible.length) badge += '<span class="allergen-badge allergen-badge-possible" title="Possible ingredient or trace match. Check the package.">Possible allergen</span>';
-      if (!badge) badge = '<span class="allergen-badge allergen-badge-unknown" title="Allergen safety is unknown. Check the package.">Safety unknown</span>';
+      if (!badge && !hasAllergenData(entry)) badge = '<span class="allergen-badge allergen-badge-unknown" title="Allergen safety is unknown. Check the package.">Safety unknown</span>';
     }
     row.innerHTML = `
-      <div class="food-name"><strong></strong><span>${fmt(entry.amount)} ${unit}${entry.brand ? ` · ${escapeHtml(entry.brand)}` : ""}${quality.quality === "low" ? ' · <em class="quality-warning">lower-quality estimate</em>' : ""}</span>${badge}</div>
+      <div class="food-name"><strong></strong><span>${fmt(entry.amount)} ${unit}${entry.brand ? ` · ${escapeHtml(entry.brand)}` : ""}${quality.quality === "low" ? ' · <em class="quality-warning">lower-quality estimate</em>' : quality.quality === "unknown" ? ' · <em class="quality-unknown" title="Edit this food to mark its protein quality">protein quality unverified</em>' : ""}</span>${badge}</div>
       <div class="food-stat"><strong>${fmt(entry.calories)}</strong><span>kcal</span></div>
       <div class="food-stat"><strong>${fmt(entry.protein)} g</strong><span>protein</span></div>
       <div class="food-stat"><strong>${fmt(entry.carbs)} g</strong><span>carbs</span></div>
@@ -850,6 +903,12 @@ function resetGoalsForm() {
   byId("goals-summary").hidden = false;
   byId("change-goals").hidden = false;
   byId("goals-edit-actions").hidden = true;
+}
+
+function hasAllergenData(product) {
+  return (Array.isArray(product.allergenTags) && product.allergenTags.length > 0)
+    || (Array.isArray(product.traceTags) && product.traceTags.length > 0)
+    || (typeof product.ingredients === "string" && product.ingredients.trim() !== "");
 }
 
 function assessAllergens(product, selections) {
@@ -984,7 +1043,11 @@ function productFromOpenFoodFacts(data, barcode) {
   return {
     name: productName,
     brand: product.brands ? product.brands.split(",")[0].trim() : "",
-    ingredients: product.ingredients_text || product.ingredients_text_en || "",
+    ingredients: [
+      product.ingredients_text || product.ingredients_text_en
+        || Object.entries(product).find(([key, value]) => key.startsWith("ingredients_text_") && value)?.[1] || "",
+      Array.isArray(product.ingredients_tags) ? product.ingredients_tags.map((tag) => String(tag).replace(/^[a-z]{2}:/, "").replace(/-/g, " ")).join(", ") : "",
+    ].filter(Boolean).join(". "),
     allergenTags: product.allergens_tags,
     traceTags: product.traces_tags,
     barcode,
@@ -1001,7 +1064,7 @@ function productFromOpenFoodFacts(data, barcode) {
 }
 
 async function lookupOpenFoodFacts(barcode) {
-  const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=code,product_name,product_name_en,abbreviated_product_name,brands,ingredients_text,ingredients_text_en,allergens_tags,traces_tags,nutriments,nutrition_data_per,quantity,product_quantity,product_quantity_unit,serving_size,image_front_small_url,image_url`);
+  const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=code,product_name,product_name_en,abbreviated_product_name,brands,ingredients_text,ingredients_text_en,ingredients_text_sv,ingredients_text_de,ingredients_text_fr,ingredients_text_es,ingredients_text_it,ingredients_text_nl,ingredients_text_da,ingredients_text_fi,ingredients_text_nb,ingredients_tags,allergens_tags,traces_tags,nutriments,nutrition_data_per,quantity,product_quantity,product_quantity_unit,serving_size,image_front_small_url,image_url`);
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Open Food Facts returned ${response.status}.`);
   const data = await response.json();
@@ -1051,13 +1114,16 @@ function renderLookupProduct(product) {
   }
   const estimate = window.MacroTrackerProteinQuality.estimateProteinQuality(product);
   const quality = document.createElement("span");
-  quality.textContent = `Protein estimate: ${estimate.reason}`;
+  quality.textContent = `${estimate.quality === "low" ? "⚠️ Lower-quality protein" : estimate.quality === "complete" ? "✅ Good protein source" : "❔ Protein quality unknown"}: ${estimate.reason}`;
+  if (estimate.quality === "low") quality.className = "quality-warning";
   info.append(quality);
   title.append(info);
   result.append(title);
   const selections = Array.isArray(state.profile?.allergies) ? state.profile.allergies : [];
   if (selections.length) {
     const assessment = assessAllergens(product, selections);
+    const noData = !hasAllergenData(product);
+    if (assessment.declared.length || assessment.possible.length || noData) {
     const warning = document.createElement("div");
     warning.className = "allergy-warning";
     warning.setAttribute("role", "alert");
@@ -1074,10 +1140,13 @@ function renderLookupProduct(product) {
       line.textContent = `Possible ingredient or trace match: ${assessment.possible.join(", ")}.`;
       warning.append(line);
     }
-    const note = document.createElement("p");
-    note.textContent = "Safety is unknown: product data can be incomplete or outdated. Always check the package and consult a health professional if unsure.";
-    warning.append(note);
+    if (noData) {
+      const note = document.createElement("p");
+      note.textContent = "Safety is unknown: product data can be incomplete or outdated. Always check the package and consult a health professional if unsure.";
+      warning.append(note);
+    }
     result.append(warning);
+    }
   }
   const facts = document.createElement("div");
   facts.className = "lookup-macros";

@@ -28,3 +28,13 @@ test("allows a user override when automatic product details are incomplete", () 
   assert.equal(estimateProteinQuality({ name: "Protein drink", override: "complete" }).quality, "complete");
   assert.equal(estimateProteinQuality({ name: "Protein drink" }).quality, "unknown");
 });
+
+test("detects Swedish ingredient lists", () => {
+  assert.equal(estimateProteinQuality({ name: "Ost", ingredients: "pastöriserad mjölk, vassle" }).quality, "complete");
+  assert.equal(estimateProteinQuality({ name: "Bar", ingredients: "mjölkprotein, tillsatta aminosyror" }).quality, "low");
+});
+
+test("flags protein water made from free amino acids", () => {
+  assert.equal(estimateProteinQuality({ name: "Wave Protein Water", ingredients: "Kolsyrat vatten, glycin, BCAA 2:1:1 (leucin, valin, isoleucin), glutamin, L-citrullin, L-taurin, L-lysin" }).quality, "low");
+  assert.equal(estimateProteinQuality({ name: "Wave Protein Water", ingredients: "Carbonated water, glycine, l-taurine, l-lysine, l-phenylalanine" }).quality, "low");
+});
