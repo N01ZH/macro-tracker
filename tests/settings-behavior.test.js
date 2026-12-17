@@ -15,6 +15,8 @@ function createApp() {
   const allergies = ["milk", "peanuts"].map((value) => ({ value, checked: false }));
   const element = () => ({
     hidden: false, disabled: false, textContent: "", value: "", handlers: {}, children: [],
+    classList: { toggle() {} },
+    setAttribute() {},
     addEventListener(type, handler) { this.handlers[type] = handler; },
     append(...children) { this.children.push(...children); },
     focus() {}, reportValidity: () => true,
@@ -49,7 +51,7 @@ function createApp() {
     ['byId("change-allergies").addEventListener', 'byId("change-weight").addEventListener'],
     ['byId("change-weight").addEventListener', 'document.querySelectorAll("[data-close]")'],
     ['byId("goals-form").addEventListener', 'byId("account-auth-form").addEventListener'],
-    ['byId("goal-setup-form").addEventListener', 'byId("food-list").addEventListener'],
+    ['byId("goal-setup-form").addEventListener("change"', 'byId("food-list").addEventListener'],
   ];
   for (const [start, end] of sections) {
     const from = source.indexOf(start);
@@ -58,8 +60,8 @@ function createApp() {
   return { context, get, stored, themes, allergies };
 }
 
-function trigger(element, type) {
-  element.handlers[type]({ preventDefault() {}, currentTarget: element });
+function trigger(element, type, target = element) {
+  element.handlers[type]({ preventDefault() {}, currentTarget: element, target });
 }
 
 test("recovery callbacks open the account reset form and focus the password input", () => {
@@ -240,13 +242,13 @@ test("sign-out is blocked when unsaved device changes cannot be persisted", asyn
 
 function createMainTabs() {
   const app = createApp();
-  const tabs = ["today", "goals", "analytics", "chatgpt"].map((name) => ({
+  const tabs = ["today", "analytics", "goals", "chatgpt"].map((name) => ({
     dataset: { mainTab: name }, attributes: {}, classList: { toggle() {} },
     setAttribute(name, value) { this.attributes[name] = value; },
     addEventListener(type, handler) { this[type] = handler; },
     focus() { app.context.document.activeElement = this; },
   }));
-  const panels = ["today", "goals", "analytics", "chatgpt"].map((name) => {
+  const panels = ["today", "analytics", "goals", "chatgpt"].map((name) => {
     const panel = app.get(`${name}-panel`);
     panel.dataset = { mainPanel: name };
     panel.hidden = name !== "today";
@@ -266,7 +268,7 @@ function createMainTabs() {
 
 test("the Goals main tab opens the goal editor and resumes sync when leaving", () => {
   const { app, tabs } = createMainTabs();
-  tabs[1].click();
+  tabs[2].click();
   assert.equal(app.get("goals-panel").hidden, false);
   assert.equal(app.get("today-panel").hidden, true);
   assert.equal(app.context.resetCalled, true);
@@ -274,6 +276,18 @@ test("the Goals main tab opens the goal editor and resumes sync when leaving", (
   tabs[0].click();
   assert.equal(app.get("goals-panel").hidden, true);
   assert.equal(app.context.refreshCalled, true);
+});
+
+test("analytics opens on the standard view after using Ultra macro", () => {
+  const { app, tabs } = createMainTabs();
+  tabs[1].click();
+  trigger(app.get("analytics-ultra-button"), "click");
+  assert.equal(app.get("analytics-ultra-view").hidden, false);
+  assert.equal(app.get("analytics-standard-view").hidden, true);
+  tabs[0].click();
+  tabs[1].click();
+  assert.equal(app.get("analytics-ultra-view").hidden, true);
+  assert.equal(app.get("analytics-standard-view").hidden, false);
 });
 
 test("main tab keys wrap, focus and activate tabs with their panels", () => {
@@ -292,11 +306,12 @@ test("main tab keys wrap, focus and activate tabs with their panels", () => {
   press(0, "ArrowLeft", 3);
   press(3, "ArrowRight", 0);
   press(0, "ArrowRight", 1);
-  assert.equal(app.context.resetCalled, true);
-  press(1, "ArrowRight", 2);
-  assert.equal(app.context.refreshCalled, true);
   assert.equal(app.context.analyticsRendered, true);
-  press(2, "Home", 0);
+  press(1, "ArrowRight", 2);
+  assert.equal(app.context.resetCalled, true);
+  press(2, "ArrowRight", 3);
+  assert.equal(app.context.refreshCalled, true);
+  press(3, "Home", 0);
   press(0, "End", 3);
   let prevented = false;
   tabs[3].keydown({ key: "Tab", preventDefault() { prevented = true; } });
@@ -314,6 +329,24 @@ test("theme preferences survive initialization and removed themes migrate safely
     assert.equal(app.stored.get("macromate.theme"), expected);
     assert.deepEqual(app.themes.filter((input) => input.checked).map((input) => input.value), [expected]);
   }
+});
+
+test("choosing sex switches appearance while midpoint and other fields leave it alone", () => {
+  const app = createApp();
+  const form = app.get("goal-setup-form");
+  vm.runInContext('setTheme("plain")', app.context);
+  trigger(form, "change", { name: "sex", value: "female" });
+  assert.equal(app.context.document.documentElement.dataset.theme, "girly");
+  assert.equal(app.stored.get("macromate.theme"), "girly");
+  trigger(form, "change", { name: "sex", value: "male" });
+  assert.equal(app.context.document.documentElement.dataset.theme, "light");
+  assert.deepEqual(app.themes.filter((input) => input.checked).map((input) => input.value), ["light"]);
+  vm.runInContext('setTheme("plain")', app.context);
+  trigger(form, "change", { name: "sex", value: "unspecified" });
+  trigger(form, "change", { name: "trainingType", value: "female" });
+  assert.equal(app.context.document.documentElement.dataset.theme, "plain");
+  vm.runInContext("initializeTheme()", app.context);
+  assert.equal(app.context.document.documentElement.dataset.theme, "plain");
 });
 
 test("weight updates recompute goals and retain allergy preferences", () => {

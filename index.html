@@ -7,15 +7,15 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261217-42">
-    <script src="supabase-config.js?v=20261217-42" defer></script>
-    <script src="username-utils.js?v=20261217-42" defer></script>
-    <script src="supabase-client.js?v=20261217-42" defer></script>
-    <script src="goal-targets.js?v=20261217-42" defer></script>
-    <script src="protein-quality.js?v=20261217-42" defer></script>
-    <script src="food-data-central.js?v=20261217-42" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261217-42" defer></script>
-    <script src="app.js?v=20261217-42" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261217-43">
+    <script src="supabase-config.js?v=20261217-43" defer></script>
+    <script src="username-utils.js?v=20261217-43" defer></script>
+    <script src="supabase-client.js?v=20261217-43" defer></script>
+    <script src="goal-targets.js?v=20261217-43" defer></script>
+    <script src="protein-quality.js?v=20261217-43" defer></script>
+    <script src="food-data-central.js?v=20261217-43" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261217-43" defer></script>
+    <script src="app.js?v=20261217-43" defer></script>
   </head>
   <body>
     <div class="black-pattern theme-art" aria-hidden="true">
@@ -25,11 +25,22 @@
             <path d="M2 18h18l10-7h20l5 4h28l3-4h6v4h12v4H91l-2 5H64l-2 5h-9l3-5H44l-4 6h-8l3-6H23l-9 7H2l7-9H2z"/>
             <path d="M56 24c1 10 4 16 9 20l9-4c-4-4-6-9-7-16M25 18h24m-15-7 3-5h9l3 5m31 4v-5m-4 14v-5"/>
           </g>
+          <g id="art-pistol">
+            <path d="M4 10h39l5 4v7H32l-3 5h-5l-3 14h-9l2-19H7zM25 21c1 5 5 7 9 3"/>
+            <path d="M9 14h29m-23 13h8m-9 5h8"/>
+          </g>
+          <g id="art-long-gun">
+            <path d="M3 19h17l8-5h43l3-3h14v4h10v4H73l-3 5H56l4 14h-8l-7-14H30l-8 9H8l7-9H3z"/>
+            <path d="M29 19h35m-44 4-5 5m31-4c1 4 4 6 8 6"/>
+          </g>
           <g id="art-steak">
-            <path d="M8 41C-1 25 8 7 26 5 45 2 67 11 70 27c4 18-10 34-27 36C28 65 15 56 8 41z"/>
-            <path d="M15 39c-6-12 1-25 14-27 15-2 31 5 34 17 2 12-8 24-21 25-12 1-22-5-27-15z"/>
-            <path d="M25 20c5 3 1 8-4 10m15-13c-5 6 6 8 1 14s-12 2-13 9m26-21c-5 5 3 7 5 10s-3 7-8 7m-14 9c5-4 8-2 12 1m5-7 3 2M29 34l3 2"/>
-            <path d="M68 34l9 3c5-2 8 3 5 6 1 5-5 7-8 4l-10-4"/>
+            <path d="M6 24C9 10 23 5 39 7c9 1 15 5 23 8 10 3 15 11 13 21-1 11-11 20-23 23-11 3-23 1-33-4C8 50 3 38 6 24z"/>
+            <path d="M12 25c3-10 14-14 26-12 9 1 15 5 22 8 7 3 10 8 8 15-2 9-9 15-19 18-9 2-19 0-27-4-9-5-13-15-10-25z"/>
+            <path d="M20 20c5-3 10-3 14-1 3 2 2 5-2 7-4 3-9 3-12 1-2-2-2-5 0-7zM20 37c5-4 10-5 15-2 4 2 7 2 11-1m-20 8c5-1 8 2 12 3 5 2 9 0 12-3m-7-22c-2 4 1 7 6 8 4 1 6 3 6 6m5-8c3 3 4 6 2 9"/>
+          </g>
+          <g id="art-burger">
+            <path d="M5 23C6 13 14 7 26 7s20 6 21 16zM5 30c2-3 5-3 7-1 3 2 5 2 8 0 3-2 5-2 8 0s5 2 8 0 6-2 11 1M7 36h38c2 0 3 2 2 4l-2 3H7l-2-3c-1-2 0-4 2-4zM7 43h38v3c0 3-3 5-6 5H13c-3 0-6-2-6-5z"/>
+            <path d="M5 33h42M16 17l2-1m8-3 2 1m8 3 2-1"/>
           </g>
           <g id="art-dragon">
             <path d="M61 89c-26 26-31 68-14 101 15 30 60 44 63 78 3 35-32 46-55 70-28 27-28 64-7 89 21 25 60 31 62 66 2 36-34 52-45 86-7 22 1 45 19 67"/>
@@ -53,6 +64,8 @@
           <use href="#art-rifle" transform="translate(17 43) rotate(-16) scale(.7)"/>
           <use href="#art-steak" transform="translate(74 743) rotate(18) scale(.75)"/>
           <use href="#art-rifle" transform="translate(8 843) rotate(-10) scale(.5)"/>
+          <use href="#art-pistol" transform="translate(101 265) rotate(-15) scale(.8)"/>
+          <use href="#art-long-gun" transform="translate(9 655) rotate(-20) scale(.65)"/>
         </g>
       </svg>
       <svg class="theme-art-field" focusable="false" xmlns="http://www.w3.org/2000/svg">
@@ -61,8 +74,12 @@
             <g class="theme-art-lines">
               <use href="#art-rifle" transform="translate(22 46) rotate(-17) scale(.6)"/>
               <use href="#art-steak" transform="translate(179 38) rotate(16) scale(.65)"/>
-              <use href="#art-steak" transform="translate(45 166) rotate(-12) scale(.48)"/>
+              <use href="#art-burger" transform="translate(45 166) rotate(-12) scale(.65)"/>
               <use href="#art-rifle" transform="translate(186 172) rotate(12) scale(.5)"/>
+              <use href="#art-pistol" transform="translate(18 108) rotate(-12) scale(.8)"/>
+              <use href="#art-long-gun" transform="translate(108 88) rotate(-15) scale(.6)"/>
+              <use href="#art-pistol" transform="translate(247 221) rotate(12) scale(.7)"/>
+              <use href="#art-burger" transform="translate(123 199) rotate(12) scale(.55)"/>
               <path d="M140 112v10m-5-5h10M267 113v8m-4-4h8"/>
             </g>
           </pattern>
@@ -74,7 +91,9 @@
           <use href="#art-dragon" transform="translate(160 35) scale(-1 1)"/>
           <use href="#art-steak" transform="translate(66 14) rotate(15) scale(.72)"/>
           <use href="#art-rifle" transform="translate(48 780) rotate(14) scale(.75)"/>
-          <use href="#art-steak" transform="translate(5 827) rotate(-20) scale(.5)"/>
+          <use href="#art-burger" transform="translate(5 827) rotate(-20) scale(.65)"/>
+          <use href="#art-pistol" transform="translate(17 287) rotate(15) scale(.8)"/>
+          <use href="#art-long-gun" transform="translate(70 627) rotate(18) scale(.65)"/>
         </g>
       </svg>
     </div>
@@ -256,8 +275,8 @@
 
         <div class="main-tabs" role="tablist" aria-label="Main views">
           <button class="main-tab active" id="main-tab-today" type="button" role="tab" aria-selected="true" aria-controls="today-panel" data-main-tab="today">Today</button>
-          <button class="main-tab" id="main-tab-goals" type="button" role="tab" aria-selected="false" aria-controls="goals-panel" data-main-tab="goals" tabindex="-1">Goals</button>
           <button class="main-tab" id="main-tab-analytics" type="button" role="tab" aria-selected="false" aria-controls="analytics-panel" data-main-tab="analytics" tabindex="-1">Analytics</button>
+          <button class="main-tab" id="main-tab-goals" type="button" role="tab" aria-selected="false" aria-controls="goals-panel" data-main-tab="goals" tabindex="-1">Goals</button>
           <button class="main-tab" id="main-tab-chatgpt" type="button" role="tab" aria-selected="false" aria-controls="chatgpt-panel" data-main-tab="chatgpt" tabindex="-1">ChatGPT</button>
         </div>
 
@@ -344,6 +363,7 @@
                     <option value="female">Female</option>
                     <option value="male">Male</option>
                   </select>
+                  <small>Choosing Female or Male also changes the appearance. You can change it in Settings.</small>
                 </label>
               </div>
               <div class="form-grid">
@@ -437,6 +457,11 @@
         </section>
 
         <section id="analytics-panel" class="analytics-panel" role="tabpanel" aria-labelledby="main-tab-analytics" data-main-panel="analytics" hidden>
+          <div class="range-tabs analytics-view-tabs" role="group" aria-label="Analytics view">
+            <button class="range-tab active" id="analytics-standard-button" type="button" aria-pressed="true">Nutrition analytics</button>
+            <button class="range-tab" id="analytics-ultra-button" type="button" aria-pressed="false">Ultra macro</button>
+          </div>
+          <div id="analytics-standard-view">
           <div class="tab-intro">
               <p class="eyebrow">YOUR PROGRESS</p>
               <h2>Nutrition analytics</h2>
@@ -475,6 +500,16 @@
           <div class="analytics-summary" id="analytics-summary" aria-live="polite"></div>
           <div class="analytics-quality card" id="analytics-quality"></div>
           <div class="analytics-advice card" id="analytics-advice" aria-live="polite"></div>
+          </div>
+          <section id="analytics-ultra-view" hidden>
+            <div class="tab-intro">
+              <p class="eyebrow">YOUR NUTRIENTS</p>
+              <h2>Ultra macro</h2>
+              <p>Explore today's vitamins, minerals, and other nutrients using saved food details.</p>
+            </div>
+            <p class="analytics-note" id="ultra-status" role="status" aria-live="polite">Information may be incomplete. Custom products and foods without barcodes may not have details.</p>
+            <div class="analytics-summary" id="ultra-results"></div>
+          </section>
         </section>
 
         <section id="chatgpt-panel" class="main-panel" role="tabpanel" aria-labelledby="main-tab-chatgpt" data-main-panel="chatgpt" hidden>
@@ -488,14 +523,18 @@
             <p>This can contain sensitive health information. Review or edit it below. The button copies your text and opens ChatGPT; nothing is sent automatically. Paste and send it there only if you choose to share it with OpenAI. If copying fails, return here and copy the text manually.</p>
             <div class="summary-options" role="group" aria-label="Summary period">
               <button type="button" class="summary-option" data-summary-scope="week" aria-pressed="false">Last 7 days</button>
+              <button type="button" class="summary-option" data-summary-scope="today-ultra" aria-pressed="false">Today Ultra macros</button>
               <button type="button" class="summary-option" data-summary-scope="custom" aria-pressed="false">Choose dates</button>
               <button type="button" class="summary-option" data-summary-scope="lifetime" aria-pressed="false">Lifetime Macro totals</button>
+            </div>
+            <div id="summary-ultra-controls" hidden>
+              <p class="analytics-note" id="summary-ultra-status" role="status"></p>
             </div>
             <div class="summary-dates" id="summary-dates" hidden>
               <label for="summary-start">From<input id="summary-start" type="date"></label>
               <label for="summary-end">To<input id="summary-end" type="date"></label>
             </div>
-            <p class="summary-hint">Date ranges include both dates and omit foods without a valid date. Changing the selection replaces your preview edits.</p>
+            <p class="summary-hint">Date ranges include both dates and omit foods without a valid date. Changing the selection or today's Ultra food log replaces your preview edits.</p>
             <div id="summary-result" hidden>
               <label for="analytics-copy-fallback">Summary to copy</label>
               <textarea class="analytics-copy-fallback" id="analytics-copy-fallback" rows="14" spellcheck="false"></textarea>

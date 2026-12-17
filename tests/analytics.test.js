@@ -257,6 +257,48 @@ test("ChatGPT summary handles missing profile and logs without fabricating value
   assert.match(summary, /Missing values are unknown/);
 });
 
+test("Ultra macro scales saved nutrient values and reports missing coverage", () => {
+  const app = createAnalyticsApp();
+  vm.runInContext(`state.entries = [
+    { id: "one", date: state.date, amount: 200, unit: "g", calories: 100, protein: 10, carbs: 20, fat: 1,
+      ultraNutrients: { fiber: 2, sugars: 0, caffeine: 0.032, "added-sugars": 3,
+        polyols: 1, salt: 0.2, cholesterol: 0.005, sodium: 0.1, "vitamin-c": 0.00005 } },
+    { id: "two", date: state.date, amount: 50, unit: "g", calories: 50, protein: 5, carbs: 8, fat: 1 }
+  ]; state.entries[0].ultraBasis = ultraProductBasis(state.entries[0]); renderUltra();`, app.context);
+  const results = app.elements.get("ultra-results").innerHTML;
+  assert.match(results, /Fiber<\/span><strong>4 g \(partial\)<\/strong><span>1 of 2 foods/);
+  assert.match(results, /Sugars<\/span><strong>0 g \(partial\)/);
+  assert.match(results, /Caffeine<\/span><strong>64 mg \(partial\)/);
+  assert.match(results, /Added sugars<\/span><strong>6 g \(partial\)/);
+  assert.match(results, /Sugar alcohols<\/span><strong>2 g \(partial\)/);
+  assert.match(results, /Salt<\/span><strong>0\.4 g \(partial\)/);
+  assert.match(results, /Cholesterol<\/span><strong>10 mg \(partial\)/);
+  assert.match(results, /Sodium<\/span><strong>200 mg \(partial\)/);
+  assert.match(results, /Vitamin C<\/span><strong>0\.1 mg \(partial\)/);
+  assert.match(results, /Vitamin D<\/span><strong>Not available/);
+  assert.match(results, /Calories<\/span><strong>150 kcal/);
+  vm.runInContext(`state.entries[0].protein = 11; renderUltra();`, app.context);
+  assert.match(app.elements.get("ultra-results").innerHTML, /Fiber<\/span><strong>Not available/);
+});
+
+test("Today Ultra macros shares only today's foods and their saved details", () => {
+  const app = createAnalyticsApp();
+  vm.runInContext(`summaryScope = "today-ultra";
+    localPastEntries = [{ id: "old", date: "2020-01-02", name: "Old food" }];
+    state.entries = [{ id: "today", date: state.date, name: "Today's food", amount: 50,
+      calories: 100, protein: 10, carbs: 20, fat: 1, ultraNutrients: { fiber: 4, caffeine: 0.032, sugars: 12 } }];
+    state.entries[0].ultraBasis = ultraProductBasis(state.entries[0]);
+    refreshChatGPTSummary();`, app.context);
+  const summary = app.elements.get("analytics-copy-fallback").value;
+  assert.match(summary, /Today's food/);
+  assert.doesNotMatch(summary, /Old food/);
+  assert.match(summary, /TODAY ULTRA MACROS/);
+  assert.match(summary, /Fiber: 2 g; 1 of 1 foods have data/);
+  assert.match(summary, /Caffeine: 16 mg; 1 of 1 foods have data/);
+  assert.match(summary, /Sugars: 6 g; 1 of 1 foods have data/);
+  assert.match(summary, /Vitamin C: Not available; 0 of 1 foods have data/);
+});
+
 test("summary is not generated before a period is selected", () => {
   const app = createAnalyticsApp();
   vm.runInContext("summaryScope = null; refreshChatGPTSummary();", app.context);
@@ -265,7 +307,7 @@ test("summary is not generated before a period is selected", () => {
 
 test("choosing a summary option reveals and updates the preview", () => {
   const app = createAnalyticsApp();
-  const buttons = ["week", "custom", "lifetime"].map((scope) => ({
+  const buttons = ["week", "today-ultra", "custom", "lifetime"].map((scope) => ({
     dataset: { summaryScope: scope }, attributes: {},
     classList: { toggle() {} },
     setAttribute(name, value) { this.attributes[name] = value; },
@@ -287,12 +329,16 @@ test("choosing a summary option reveals and updates the preview", () => {
   assert.equal(result.hidden, false);
   assert.match(app.elements.get("analytics-copy-fallback").value, /FOOD LOG/);
   buttons[1].click();
+  assert.equal(app.elements.get("summary-ultra-controls").hidden, false);
+  assert.match(app.elements.get("analytics-copy-fallback").value, /TODAY ULTRA MACROS/);
+  buttons[2].click();
+  assert.equal(app.elements.get("summary-ultra-controls").hidden, true);
   assert.equal(app.elements.get("summary-dates").hidden, false);
   assert.ok(app.elements.get("summary-start").value);
-  buttons[2].click();
+  buttons[3].click();
   assert.equal(app.elements.get("summary-dates").hidden, true);
   assert.match(app.elements.get("analytics-copy-fallback").value, /LIFETIME STATISTICS/);
-  assert.equal(buttons[2].attributes["aria-pressed"], "true");
+  assert.equal(buttons[3].attributes["aria-pressed"], "true");
   assert.equal(buttons[0].attributes["aria-pressed"], "false");
 });
 

@@ -81,6 +81,7 @@ let analyticsRange = "week";
 let analyticsMetric = "all";
 let summaryScope = null;
 let summaryValid = false;
+let summaryUltraSignature = null;
 let legacyRecoveryPreview = null;
 let countryProfileBeforeEdit = null;
 
@@ -894,6 +895,100 @@ function validSummaryDate(key) {
   return date && keyFromDate(date) === key;
 }
 
+const ULTRA_NUTRIENTS = [
+  ["caffeine", "Caffeine", "mg", 1000], ["sugars", "Sugars", "g", 1],
+  ["added-sugars", "Added sugars", "g", 1], ["polyols", "Sugar alcohols", "g", 1],
+  ["fiber", "Fiber", "g", 1], ["saturated-fat", "Saturated fat", "g", 1],
+  ["cholesterol", "Cholesterol", "mg", 1000], ["salt", "Salt", "g", 1],
+  ["sodium", "Sodium", "mg", 1000],
+  ["potassium", "Potassium", "mg", 1000], ["calcium", "Calcium", "mg", 1000],
+  ["iron", "Iron", "mg", 1000], ["magnesium", "Magnesium", "mg", 1000],
+  ["phosphorus", "Phosphorus", "mg", 1000], ["zinc", "Zinc", "mg", 1000],
+  ["vitamin-a", "Vitamin A", "µg", 1000000], ["vitamin-c", "Vitamin C", "mg", 1000],
+  ["vitamin-d", "Vitamin D", "µg", 1000000], ["vitamin-e", "Vitamin E", "mg", 1000],
+  ["vitamin-k", "Vitamin K", "µg", 1000000], ["vitamin-b1", "Vitamin B1", "mg", 1000],
+  ["vitamin-b2", "Vitamin B2", "mg", 1000], ["vitamin-pp", "Vitamin B3", "mg", 1000],
+  ["vitamin-b6", "Vitamin B6", "mg", 1000], ["vitamin-b9", "Vitamin B9", "µg", 1000000],
+  ["vitamin-b12", "Vitamin B12", "µg", 1000000],
+];
+
+function extractUltraNutrients(nutriments) {
+  const result = {};
+  for (const [key] of ULTRA_NUTRIENTS) {
+    const value = nutriments?.[`${key}_100g`];
+    if ((typeof value === "number" || (typeof value === "string" && value.trim()))
+        && Number.isFinite(Number(value)) && Number(value) >= 0) result[key] = Number(value);
+  }
+  return result;
+}
+
+function ultraSignature() {
+  return JSON.stringify([activeStorageKey, state.date, state.entries]);
+}
+
+function ultraProductBasis(entry) {
+  const amount = Number(entry.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  const values = ["calories", ...MACROS].map((key) => Number(entry[key]) * 100 / amount);
+  if (values.some((value) => !Number.isFinite(value) || value < 0)) return null;
+  return JSON.stringify([entry.name, entry.brand || "", entry.ingredients || "", entry.unit || "g",
+    ...values.map((value) => Number(value.toFixed(1)))]);
+}
+
+function ultraTotals(entries) {
+  return ULTRA_NUTRIENTS.map(([key, label, unit, multiplier]) => {
+    let total = 0;
+    let covered = 0;
+    for (const entry of entries) {
+      const value = entry.ultraBasis && entry.ultraBasis === ultraProductBasis(entry)
+        ? entry.ultraNutrients?.[key] : undefined;
+      const amount = Number(entry.amount);
+      if ((typeof value !== "number" && (typeof value !== "string" || !value.trim()))
+          || !Number.isFinite(Number(value)) || Number(value) < 0 || !Number.isFinite(amount) || amount <= 0) continue;
+      total += Number(value) * amount / 100 * multiplier;
+      covered += 1;
+    }
+    return { label, unit, total, covered, count: entries.length };
+  });
+}
+
+function currentUltraTotals() {
+  return ultraTotals(state.entries);
+}
+
+function ultraValue({ total, covered, count, unit }) {
+  if (!covered) return "Not available";
+  const amount = Number(total.toPrecision(4));
+  return `${amount} ${unit}${covered < count ? " (partial)" : ""}`;
+}
+
+function renderUltra() {
+  const logged = Object.entries(ANALYTICS_METRICS).map(([key, { label, unit }]) => {
+    const values = state.entries.map((entry) => entry[key]).filter((value) =>
+      value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value)) && Number(value) >= 0);
+    return { label, unit, total: values.reduce((sum, value) => sum + Number(value), 0), covered: values.length, count: state.entries.length };
+  });
+  const results = [...logged, ...currentUltraTotals()];
+  byId("ultra-results").innerHTML = results.map((item) =>
+    `<article class="analytics-stat"><span>${item.label}</span><strong>${ultraValue(item)}</strong><span>${item.covered} of ${item.count} foods have data</span></article>`
+  ).join("");
+  const message = !state.entries.length ? "No foods logged today."
+    : "Additional nutrients come from saved Open Food Facts or USDA product details. Older, custom, or edited foods may not have details; missing foods are excluded.";
+  byId("ultra-status").textContent = message;
+  byId("summary-ultra-status").textContent = message;
+}
+
+function selectAnalyticsView(view) {
+  const ultra = view === "ultra";
+  byId("analytics-standard-view").hidden = ultra;
+  byId("analytics-ultra-view").hidden = !ultra;
+  for (const [id, active] of [["analytics-standard-button", !ultra], ["analytics-ultra-button", ultra]]) {
+    byId(id).classList.toggle("active", active);
+    byId(id).setAttribute("aria-pressed", String(active));
+  }
+  if (ultra) renderUltra();
+}
+
 function buildChatGPTSummary() {
   const profile = state.profile || {};
   const age = profile.birthDate ? calculateAgeFromBirthDate(profile.birthDate) : profile.age;
@@ -948,7 +1043,8 @@ function buildChatGPTSummary() {
   const end = summaryScope === "custom" ? byId("summary-end").value : state.date;
   const weekStart = dateFromKey(state.date);
   weekStart.setDate(weekStart.getDate() - 6);
-  const start = summaryScope === "custom" ? byId("summary-start").value : keyFromDate(weekStart);
+  const start = summaryScope === "custom" ? byId("summary-start").value
+    : summaryScope === "today-ultra" ? state.date : keyFromDate(weekStart);
   entries = entries.filter((entry) => validSummaryDate(entry.date) && entry.date >= start && entry.date <= end);
   lines.push(`FOOD LOG (${start} to ${end}, inclusive)`);
   const byDate = new Map();
@@ -982,6 +1078,13 @@ function buildChatGPTSummary() {
       if (entry.proteinQualityOverride && entry.proteinQualityOverride !== "auto") lines.push(`  Protein-quality override: ${entry.proteinQualityOverride}`);
     }
   }
+  if (summaryScope === "today-ultra") {
+    lines.push("", "TODAY ULTRA MACROS",
+      "Additional nutrients use saved Open Food Facts or USDA product details. Older, custom, or edited foods may be missing; missing values are unknown, not zero.");
+    for (const item of currentUltraTotals()) {
+      lines.push(`${item.label}: ${ultraValue(item)}; ${item.covered} of ${item.count} foods have data.`);
+    }
+  }
   return lines.join("\n");
 }
 
@@ -998,6 +1101,7 @@ function refreshChatGPTSummary() {
   }
   byId("analytics-copy-fallback").value = buildChatGPTSummary();
   byId("analytics-copy-status").textContent = "";
+  if (summaryScope === "today-ultra") summaryUltraSignature = ultraSignature();
 }
 
 function renderAnalytics() {
@@ -1306,6 +1410,8 @@ function render() {
     return row;
   }));
   renderAnalytics();
+  renderUltra();
+  if (summaryScope === "today-ultra" && summaryUltraSignature !== ultraSignature()) refreshChatGPTSummary();
 }
 
 function escapeHtml(text) {
@@ -1398,7 +1504,7 @@ function showToast(message) {
 function addEntry(product, amount) {
   rolloverDate();
   const ratio = amount / 100;
-  state.entries.unshift({
+  const entry = {
     id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
     date: state.date,
     name: product.name,
@@ -1409,12 +1515,15 @@ function addEntry(product, amount) {
     barcode: product.barcode || "",
     unit: product.unit || "g",
     proteinQualityOverride: product.proteinQualityOverride || "auto",
+    ...(product.ultraNutrients ? { ultraNutrients: { ...product.ultraNutrients } } : {}),
     amount,
     calories: product.calories * ratio,
     protein: product.protein * ratio,
     carbs: product.carbs * ratio,
     fat: product.fat * ratio,
-  });
+  };
+  if (entry.ultraNutrients) entry.ultraBasis = ultraProductBasis(entry);
+  state.entries.unshift(entry);
   const saved = saveState();
   render();
   return saved;
@@ -1464,6 +1573,17 @@ function updateFoodEntry(entry, product, amount) {
     proteinQualityOverride: product.proteinQualityOverride,
     amount,
   };
+  const sameProduct = entry.name === product.name
+    && (entry.brand || "") === (product.brand || "")
+    && (entry.ingredients || "") === (product.ingredients || "")
+    && (entry.unit || "g") === (product.unit || "g")
+    && Number(entry.amount) > 0
+    && ["calories", ...MACROS].every((key) =>
+      Number(product[key]) === Number((Number(entry[key]) * 100 / Number(entry.amount)).toFixed(1)));
+  if (!sameProduct) {
+    delete updated.ultraNutrients;
+    delete updated.ultraBasis;
+  }
   for (const key of ["calories", ...MACROS]) updated[key] = product[key] * amount / 100;
   return updated;
 }
@@ -1685,6 +1805,7 @@ function productFromOpenFoodFacts(data, barcode) {
   const volumeMl = drinkVolumeMl(product, barcode);
   const unit = String(product.nutrition_data_per || "").replace(/\s/g, "").toLowerCase() === "100ml" ? "ml" : "g";
   const defaultAmount = smallPackageAmount(product, volumeMl, unit);
+  const ultraNutrients = extractUltraNutrients(nutrients);
   return {
     name: productName,
     brand: product.brands ? product.brands.split(",")[0].trim() : "",
@@ -1708,6 +1829,7 @@ function productFromOpenFoodFacts(data, barcode) {
     protein,
     carbs,
     fat,
+    ...(Object.keys(ultraNutrients).length ? { ultraNutrients } : {}),
     image: product.image_front_small_url || product.image_url || "",
     source: "Open Food Facts",
   };
@@ -2068,6 +2190,7 @@ byId("add-food-button").addEventListener("click", openAddFoodForm);
 
 if (["theme-choices", "theme-plain", "theme-light", "theme-girly", "goal-glow", "goal-arm", "goal-arm-under", "goal-arm-met", "account-signed-in-actions", "profile-form", "profile-country",
   "food-mode-choices", "food-mode-search", "food-mode-custom", "food-name-fields", "food-custom-details", "food-nutrition-fields",
+  "analytics-standard-view", "analytics-ultra-view", "analytics-standard-button", "analytics-ultra-button", "ultra-results", "ultra-status", "summary-ultra-controls", "summary-ultra-status",
   "country-summary", "country-suggestions", "change-country", "cancel-country", "goals-summary", "allergy-summary",
   "summary-calories", "summary-protein", "summary-carbs", "summary-fat",
   "change-allergies", "cancel-allergies"].some((id) => !byId(id))) {
@@ -2264,13 +2387,26 @@ byId("food-form").addEventListener("submit", (event) => {
     } : {}),
     ...nutrition,
   };
+  if (selectedManualProduct?.ultraNutrients && !editingEntryId
+      && product.name === selectedManualProduct.name
+      && product.brand === (selectedManualProduct.brand || "")
+      && product.ingredients === (selectedManualProduct.ingredients || "")
+      && product.unit === (selectedManualProduct.unit || "g")
+      && ["calories", ...MACROS].every((key) => product[key] === selectedManualProduct[key])) {
+    product.ultraNutrients = selectedManualProduct.ultraNutrients;
+  }
   if (editingEntryId) {
     const entry = state.entries.find((candidate) => candidate.id === editingEntryId);
     if (!entry) {
       byId("food-form-error").textContent = "This food is no longer in today's log.";
       return;
     }
-    Object.assign(entry, updateFoodEntry(entry, product, amount));
+    const updated = updateFoodEntry(entry, product, amount);
+    if (!updated.ultraNutrients) {
+      delete entry.ultraNutrients;
+      delete entry.ultraBasis;
+    }
+    Object.assign(entry, updated);
     const saved = saveState();
     render();
     editingEntryId = null;
@@ -2521,6 +2657,12 @@ async function cloudSyncNowBeforeSignout() {
   await queueAccountSync();
 }
 
+byId("goal-setup-form").addEventListener("change", (event) => {
+  if (event.target.name !== "sex") return;
+  if (event.target.value === "female") setTheme("girly");
+  if (event.target.value === "male") setTheme("light");
+});
+
 byId("goal-setup-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -2628,7 +2770,10 @@ document.querySelectorAll("[data-main-tab]").forEach((tab) => {
       editingGoalProfile = false;
       refreshAccountInBackground();
     }
-    if (selected === "analytics") renderAnalytics();
+    if (selected === "analytics") {
+      selectAnalyticsView("standard");
+      renderAnalytics();
+    }
     if (selected === "chatgpt" && summaryScope) refreshChatGPTSummary();
   });
   tab.addEventListener("keydown", (event) => {
@@ -2644,6 +2789,9 @@ document.querySelectorAll("[data-main-tab]").forEach((tab) => {
     next.click();
   });
 });
+
+byId("analytics-standard-button").addEventListener("click", () => selectAnalyticsView("standard"));
+byId("analytics-ultra-button").addEventListener("click", () => selectAnalyticsView("ultra"));
 
 document.querySelectorAll("[data-analytics-range]").forEach((tab) => {
   tab.addEventListener("click", () => {
@@ -2673,6 +2821,8 @@ document.querySelectorAll("[data-summary-scope]").forEach((button) => {
       candidate.setAttribute("aria-pressed", String(active));
     });
     byId("summary-dates").hidden = summaryScope !== "custom";
+    byId("summary-ultra-controls").hidden = summaryScope !== "today-ultra";
+    if (summaryScope === "today-ultra") renderUltra();
     if (summaryScope === "custom" && !byId("summary-start").value && !byId("summary-end").value) {
       const start = dateFromKey(state.date);
       start.setDate(start.getDate() - 6);

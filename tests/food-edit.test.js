@@ -153,7 +153,9 @@ test("name search lets the user choose a product and preserves its allergen and 
       code: "1234567890123", product_name: "Tonfisk i vatten", brands: "Abba", quantity: "150 g",
       countries_tags: ["en:sweden"], image_front_small_url: "https://images.openfoodfacts.org/tuna.jpg",
       allergens_tags: ["en:fish"], traces_tags: ["en:milk"],
-      nutriments: { "energy-kcal_100g": 100, proteins_100g: 23, carbohydrates_100g: 0, fat_100g: 1 },
+      nutriments: { "energy-kcal_100g": 100, proteins_100g: 23, carbohydrates_100g: 0, fat_100g: 1,
+        sodium_100g: 0.1, "vitamin-c_100g": 0.00005, fiber_100g: 0,
+        caffeine_100g: 0.032, sugars_100g: 3, "added-sugars_100g": 2, polyols_100g: 1, salt_100g: 0.2 },
     }] }) };
   };
   await vm.runInContext("searchFoodProducts()", app.context);
@@ -180,6 +182,37 @@ test("name search lets the user choose a product and preserves its allergen and 
   assert.equal(app.context.addedProduct.barcode, "1234567890123");
   assert.deepEqual(Array.from(app.context.addedProduct.allergenTags), ["en:fish"]);
   assert.deepEqual(Array.from(app.context.addedProduct.traceTags), ["en:milk"]);
+  assert.equal(app.context.addedProduct.ultraNutrients.sodium, 0.1);
+  assert.equal(app.context.addedProduct.ultraNutrients["vitamin-c"], 0.00005);
+  assert.equal(app.context.addedProduct.ultraNutrients.fiber, 0);
+  assert.equal(app.context.addedProduct.ultraNutrients.caffeine, 0.032);
+  assert.equal(app.context.addedProduct.ultraNutrients.sugars, 3);
+  assert.equal(app.context.addedProduct.ultraNutrients["added-sugars"], 2);
+  assert.equal(app.context.addedProduct.ultraNutrients.polyols, 1);
+  assert.equal(app.context.addedProduct.ultraNutrients.salt, 0.2);
+  app.form.values.protein = "25";
+  app.form.handlers.submit({ preventDefault() {}, currentTarget: app.form });
+  assert.equal(app.context.addedProduct.ultraNutrients, undefined);
+});
+
+test("barcode nutrition snapshots survive portion edits but not product edits", () => {
+  const app = createApp();
+  app.context.crypto = { randomUUID: () => "food-1" };
+  vm.runInContext(`saveState = () => true; render = () => {}; rolloverDate = () => {};
+    const product = productFromOpenFoodFacts({ product: { product_name: "Food", nutriments: {
+      "energy-kcal_100g": 100, proteins_100g: 10, carbohydrates_100g: 20, fat_100g: 2,
+      fiber_100g: 3, sodium_100g: 0, iron_100g: -1, "vitamin-c_100g": null
+    } } }, "12345678");
+    addEntry(product, 100);
+    globalThis.savedEntry = JSON.parse(JSON.stringify(state.entries[0]));`, app.context);
+  const entry = JSON.parse(JSON.stringify(app.context.savedEntry));
+  assert.deepEqual(entry.ultraNutrients, { fiber: 3, sodium: 0 });
+  const product = { name: "Food", brand: "", ingredients: "", unit: "g", proteinQualityOverride: "auto",
+    calories: 100, protein: 10, carbs: 20, fat: 2 };
+  const update = vm.runInContext("updateFoodEntry", app.context);
+  assert.deepEqual(update(entry, product, 200).ultraNutrients, { fiber: 3, sodium: 0 });
+  assert.equal(update(entry, { ...product, protein: 11 }, 200).ultraNutrients, undefined);
+  assert.equal(update(entry, { ...product, name: "Different food" }, 200).ultraNutrients, undefined);
 });
 
 test("name search ignores stale responses and reports unavailable providers", async () => {
@@ -363,6 +396,7 @@ test("food-list edit click and form submit update the in-memory entry without re
     id: "food-1", date: vm.runInContext("state.date", app.context), name: "Drink",
     brand: "Brand", ingredients: "milk", proteinQualityOverride: "auto",
     unit: "ml", amount: 200, calories: 160, protein: 20, carbs: 8, fat: 4,
+    ultraNutrients: { fiber: 3 },
   };
   app.context.entry = entry;
   vm.runInContext("state.entries = [entry]; saveState = () => {}; render = () => {}; closeModal = () => {}; showToast = () => {}", app.context);
@@ -394,6 +428,7 @@ test("food-list edit click and form submit update the in-memory entry without re
   assert.equal(entry.calories, 187.5);
   assert.equal(entry.protein, 25);
   assert.equal(entry.proteinQualityOverride, "low");
+  assert.equal(entry.ultraNutrients, undefined);
   assert.equal(vm.runInContext("state.entries.length", app.context), 1);
 });
 

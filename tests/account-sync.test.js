@@ -97,6 +97,20 @@ test("a guest country is included in account sync and restored on another device
   assert.equal(vm.runInContext("state.profile.country", other.context), "Sweden");
 });
 
+test("saved Ultra nutrition survives account sync and another device", async () => {
+  const app = createAccountApp({ remote: null });
+  vm.runInContext(`state.profile = {}; state.entries = [{ id: "food", date: state.date, name: "Food", amount: 200, unit: "g",
+    calories: 100, protein: 10, carbs: 20, fat: 1, ultraNutrients: { fiber: 2 } }];
+    state.entries[0].ultraBasis = ultraProductBasis(state.entries[0]);
+    globalThis.guestData = JSON.parse(serializedState());`, app.context);
+  assert.equal(await vm.runInContext('activateAccount({ id: "user-1" }, { guestData })', app.context), true);
+  const saved = app.writes[0][0];
+  assert.equal(saved.entries[0].ultraNutrients.fiber, 2);
+  const other = createAccountApp({ remote: { ...saved, revision: "saved" } });
+  assert.equal(await vm.runInContext('activateAccount({ id: "user-1" })', other.context), true);
+  assert.equal(vm.runInContext('currentUltraTotals().find((item) => item.label === "Fiber").total', other.context), 4);
+});
+
 test("legacy recovery previews before restoring guest history without overwriting existing IDs", () => {
   const date = new Date().toISOString().slice(0, 10);
   const guest = { entries: [{ id: "shared", date, name: "Current" }], goals: { calories: 2500 }, profile: { allergies: ["milk"] } };

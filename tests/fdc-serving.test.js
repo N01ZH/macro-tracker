@@ -70,6 +70,50 @@ test("uses label nutrients and normalizes a milliliter serving to per-100-millil
   assert.equal(product.volumeMl, 250);
 });
 
+test("normalizes USDA extra nutrients and respects source units", () => {
+  const food = {
+    description: "Test food", servingSize: 40, servingSizeUnit: "g",
+    labelNutrients: {
+      calories: { value: 100 }, protein: { value: 4 }, carbohydrates: { value: 10 }, fat: { value: 2 },
+      fiber: { value: 2 }, sodium: { value: 80 }, sugars: { value: 0 },
+    },
+    foodNutrients: [
+      { nutrientId: 1162, value: 4, unitName: "MG" },
+      { nutrientId: 1106, value: 40, unitName: "UG" },
+      { nutrientId: 1095, value: 3, unitName: "IU" },
+      { nutrientId: 1057, value: 32, unitName: "MG" },
+      { nutrientId: 1235, value: 6, unitName: "G" },
+      { nutrientId: 1086, value: 2, unitName: "G" },
+      { nutrientId: 1253, value: 5, unitName: "MG" },
+    ],
+  };
+  const product = productFromFoodDataCentral(food, "12345678");
+  assert.equal(product.ultraNutrients.fiber, 5);
+  assert.equal(product.ultraNutrients.sodium, 0.2);
+  assert.equal(product.ultraNutrients.sugars, 0);
+  assert.equal(product.ultraNutrients["vitamin-c"], 0.004);
+  assert.ok(Math.abs(product.ultraNutrients["vitamin-a"] - 0.00004) < 1e-12);
+  assert.equal(product.ultraNutrients.zinc, undefined);
+  assert.equal(product.ultraNutrients.caffeine, 0.032);
+  assert.equal(product.ultraNutrients["added-sugars"], 6);
+  assert.equal(product.ultraNutrients.polyols, 2);
+  assert.equal(product.ultraNutrients.cholesterol, 0.005);
+  assert.equal(product.ultraNutrients.salt, undefined);
+});
+
+test("USDA liquid extra nutrients use serving labels, not gram-based nutrient values", () => {
+  const product = productFromFoodDataCentral({
+    description: "Test drink", servingSize: 250, servingSizeUnit: "ml",
+    labelNutrients: {
+      calories: { value: 100 }, protein: { value: 1 }, carbohydrates: { value: 20 }, fat: { value: 0 },
+      sodium: { value: 250 },
+    },
+    foodNutrients: [{ nutrientId: 1162, value: 4, unitName: "MG" }],
+  }, "12345678");
+  assert.equal(product.ultraNutrients.sodium, 0.1);
+  assert.equal(product.ultraNutrients["vitamin-c"], undefined);
+});
+
 test("does not default to implausible USDA serving volumes", () => {
   const product = productFromFoodDataCentral({
     description: "Test drink", servingSize: 6000, servingSizeUnit: "ml",

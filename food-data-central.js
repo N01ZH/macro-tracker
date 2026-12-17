@@ -86,6 +86,39 @@
     return Number.isFinite(number) && number >= 0 ? number : null;
   }
 
+  function extraNutrients(food, basis) {
+    const definitions = [
+      ["caffeine", 1057, null, "mg"], ["sugars", 2000, "sugars", "g"],
+      ["added-sugars", 1235, null, "g"], ["polyols", 1086, null, "g"],
+      ["fiber", 1079, "fiber", "g"], ["saturated-fat", 1258, "saturatedFat", "g"],
+      ["cholesterol", 1253, "cholesterol", "mg"], ["sodium", 1093, "sodium", "mg"],
+      ["potassium", 1092, "potassium", "mg"], ["calcium", 1087, "calcium", "mg"],
+      ["iron", 1089, "iron", "mg"], ["magnesium", 1090, null, "mg"],
+      ["phosphorus", 1091, null, "mg"], ["zinc", 1095, null, "mg"],
+      ["vitamin-a", 1106, null, "ug"], ["vitamin-c", 1162, null, "mg"],
+      ["vitamin-d", 1114, null, "ug"], ["vitamin-e", 1109, null, "mg"],
+      ["vitamin-k", 1185, null, "ug"], ["vitamin-b1", 1165, null, "mg"],
+      ["vitamin-b2", 1166, null, "mg"], ["vitamin-pp", 1167, null, "mg"],
+      ["vitamin-b6", 1175, null, "mg"], ["vitamin-b9", 1177, null, "ug"],
+      ["vitamin-b12", 1178, null, "ug"],
+    ];
+    const inGrams = { g: 1, mg: 0.001, ug: 0.000001 };
+    const result = {};
+    for (const [key, id, label, unit] of definitions) {
+      const labelValue = label && basis ? numericValue(food.labelNutrients?.[label]?.value) : null;
+      if (labelValue !== null) {
+        result[key] = labelValue * 100 / basis.amount * inGrams[unit];
+        continue;
+      }
+      if (basis?.unit === "ml") continue;
+      const nutrient = (food.foodNutrients || []).find((item) => Number(item.nutrientId) === id);
+      const value = numericValue(nutrient?.value);
+      const actualUnit = String(nutrient?.unitName || "").toLowerCase().replace("µ", "u").replace("μ", "u").replace("mcg", "ug");
+      if (value !== null && actualUnit === unit) result[key] = value * inGrams[unit];
+    }
+    return result;
+  }
+
   function productFromFoodDataCentral(food, barcode) {
     if (!food?.description || (food.gtinUpc && !barcodeMatches(barcode, food.gtinUpc))) return null;
     const basis = servingBasis(food);
@@ -105,6 +138,7 @@
     const volumeMl = multiple ? null
       : volumeFromText(food.packageWeight) ?? volumeFromText(food.description) ?? knownDrinkVolumeMl(barcode);
     const suggestedAmount = volumeMl ?? basis?.amount ?? null;
+    const ultraNutrients = extraNutrients(food, basis);
     return {
       name: food.description,
       brand: food.brandOwner || food.brandName || "",
@@ -117,6 +151,7 @@
       protein: perHundred("protein"),
       carbs: perHundred("carbs"),
       fat: perHundred("fat"),
+      ...(Object.keys(ultraNutrients).length ? { ultraNutrients } : {}),
       source: "USDA FoodData Central",
     };
   }
