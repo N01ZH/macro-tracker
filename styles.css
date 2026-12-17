@@ -226,9 +226,10 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 .lookup-macros > * { min-width: 0; padding: 9px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); overflow-wrap: anywhere; }
 .lookup-macros strong { display: block; margin-bottom: 3px; color: var(--ink); font-size: 13px; font-variant-numeric: tabular-nums; }
 .lookup-actions { display: grid; grid-template-columns: minmax(0, 108px) minmax(0, 1fr); align-items: center; gap: 10px; }
-.lookup-actions input { width: 100%; max-width: none; min-width: 0; height: 42px; margin: 0; border-color: var(--line); background: var(--paper); color: var(--ink); }
+.lookup-actions input { width: 100%; max-width: none; min-width: 0; height: 42px; margin: 0; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; outline: none; background: var(--canvas); color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .lookup-actions input:focus { border-color: var(--green); box-shadow: 0 0 0 3px var(--green-pale); }
 .lookup-actions .button { width: 100%; min-height: 42px; }
+.lookup-allergen-note { margin: 0 0 14px; color: var(--muted); line-height: 1.4; }
 .analytics-panel { margin: 0 0 24px; }
 .analytics-heading h2 { margin: 0 0 7px; font: 700 20px "Segoe UI", Arial, sans-serif; }
 .analytics-note { margin: 0; color: #87928a; font-size: 11px; line-height: 1.5; }
@@ -237,6 +238,18 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 .range-tab { min-height: 34px; padding: 0 15px; border: 0; border-radius: 7px; background: transparent; color: #758178; font-size: 11px; font-weight: 700; }
 .range-tab.active { background: white; color: var(--green-dark); box-shadow: 0 1px 3px #1d2c2812; }
 .metric-select-label { display: flex; align-items: center; gap: 9px; color: #768178; font-size: 11px; font-weight: 600; }
+.metric-menu { position: relative; min-width: 165px; color: var(--ink); }
+.metric-menu summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); cursor: pointer; list-style: none; font-size: 12px; }
+.metric-menu summary::-webkit-details-marker { display: none; }
+.metric-menu summary::after { width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translateY(-2px); content: ""; }
+.metric-menu[open] summary { border-color: var(--green); }
+.metric-menu summary:focus-visible, .metric-options input:focus-visible + span { outline: 2px solid var(--green); outline-offset: 2px; }
+.metric-options { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; min-width: 100%; margin: 0; padding: 5px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 12px 28px #0005; }
+.metric-options label { position: relative; display: block; cursor: pointer; }
+.metric-options input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.metric-options span { display: block; padding: 10px 12px; border-radius: 8px; color: var(--ink); white-space: nowrap; font-size: 12px; }
+.metric-options label:hover span, .metric-options input:checked + span { background: var(--green-pale); }
+.metric-options input:checked + span { color: var(--green-dark); font-weight: 700; }
 .metric-select-label select { min-width: 130px; height: 38px; padding: 0 10px; border: 1px solid #e3e8e1; border-radius: 7px; background: white; color: var(--ink); font-size: 11px; }
 .analytics-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 14px; }
 .analytics-stat { display: grid; gap: 7px; padding: 15px 17px; border: 1px solid var(--line); border-radius: 11px; background: var(--paper); }
@@ -259,7 +272,7 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 .chart-column { display: grid; flex: 1 0 68px; grid-template-rows: 18px 150px 20px; justify-items: center; gap: 4px; }
 .chart-value { color: #69766d; font-size: 9px; white-space: nowrap; }
 .chart-plot { position: relative; align-self: stretch; width: 100%; border-bottom: 1px solid #e9ece7; background: linear-gradient(#f9faf8, #fff); }
-.chart-goal-line { position: absolute; right: 0; left: 0; border-top: 1px dashed #d69a4d; }
+.chart-goal-line { position: absolute; z-index: 1; right: 0; left: 0; border-top: 1px dashed #d69a4d; pointer-events: none; }
 .chart-bars { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; gap: 1px; }
 .chart-bar { width: 18px; max-width: 32px; flex: 1; border-radius: 3px 3px 0 0; background: var(--chart-color); }
 .chart-label { color: #929b94; font-size: 9px; white-space: nowrap; }
@@ -674,7 +687,7 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
   .range-tabs { width: 100%; }
   .range-tab { flex: 1; padding: 0 8px; }
   .metric-select-label { width: 100%; justify-content: space-between; }
-  .metric-select-label select { flex: 1; }
+  .metric-menu { flex: 1; }
   .analytics-quality, .analytics-advice { flex-direction: column; gap: 5px; }
   .chart-card { padding: 15px 12px 12px; }
   .chart-column { flex-basis: 56px; }

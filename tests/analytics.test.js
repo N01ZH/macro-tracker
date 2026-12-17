@@ -48,7 +48,8 @@ test("analytics compares average logged-day intake with goals and flags estimate
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
   const todayKey = localDateKey(today);
   const yesterdayKey = localDateKey(yesterday);
-  vm.runInContext(`state.goals.protein = 100;
+  vm.runInContext(`dayProgress = () => 1;
+    state.goals.protein = 100;
     state.entries = [{ id: "today", date: "${todayKey}", name: "Collagen drink", amount: 100,
       calories: 100, protein: 80, carbs: 10, fat: 1, proteinQualityOverride: "low" }];
     localPastEntries = [{ id: "yesterday", date: "${yesterdayKey}", name: "Whey shake", amount: 100,
@@ -58,7 +59,7 @@ test("analytics compares average logged-day intake with goals and flags estimate
     renderAnalytics();`, app.context);
 
   assert.match(app.elements.get("analytics-summary").innerHTML, /100 g/);
-  assert.match(app.elements.get("analytics-summary").innerHTML, /At goal/);
+  assert.match(app.elements.get("analytics-summary").innerHTML, /At expected pace/);
   assert.match(app.elements.get("analytics-summary").innerHTML, /Days with food logged/);
   assert.match(app.elements.get("analytics-quality").innerHTML, /80 g flagged/);
   assert.match(app.elements.get("analytics-chart").innerHTML, /120%/);
@@ -81,13 +82,13 @@ test("analytics labels intake percentages above and below the goal", () => {
   const app = createAnalyticsApp();
   const date = localDateKey(new Date());
   for (const [amount, expected] of [[150, "+50% over goal"], [50, "-50% under goal"]]) {
-    vm.runInContext(`state.goals.protein = 100;
+    vm.runInContext(`dayProgress = () => 1; state.goals.protein = 100;
       state.entries = [{ id: "today", date: "${date}", name: "Food", amount: 100,
         calories: 100, protein: ${amount}, carbs: 10, fat: 1 }];
       analyticsRange = "week";
       analyticsMetric = "protein";
       renderAnalytics();`, app.context);
-    assert.match(app.elements.get("analytics-summary").innerHTML, new RegExp(expected.replaceAll("+", "\\+")));
+    assert.match(app.elements.get("analytics-summary").innerHTML, new RegExp(expected.replace("goal", "expected pace").replaceAll("+", "\\+")));
   }
 });
 
@@ -120,34 +121,39 @@ test("an account with no logs still shows its start day", () => {
   assert.match(chart, /no log/);
 });
 
-test("weekly chart and averages exclude today when a completed day is logged", () => {
+test("weekly chart includes today and compares its goal line to the current pace", () => {
   const app = createAnalyticsApp();
   const today = new Date();
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
   app.context.yesterdayKey = localDateKey(yesterday);
   vm.runInContext(`
     state.goals.protein = 100;
+    dayProgress = () => 0.5;
     state.entries = [{ id: "today", date: state.date, protein: 10, calories: 0, carbs: 0, fat: 0, proteinQualityOverride: "low" }];
     localPastEntries = [{ id: "yesterday", date: yesterdayKey, protein: 120, calories: 0, carbs: 0, fat: 0, proteinQualityOverride: "complete" }];
     renderAnalytics();`, app.context);
   const chart = app.elements.get("analytics-chart").innerHTML;
   assert.match(chart, /Protein: 120%/);
-  assert.doesNotMatch(chart, /Protein: 10%/);
-  assert.match(app.elements.get("analytics-summary").innerHTML, /\+20% over goal/);
-  assert.match(app.elements.get("analytics-quality").innerHTML, /0 g flagged/);
+  assert.match(chart, /Protein: 10%/);
+  assert.match(chart, /expected by now: 50% of daily goal/);
+  assert.match(chart, /daily goal: 100%/);
+  assert.match(chart, />Today</);
+  assert.match(app.elements.get("analytics-summary").innerHTML, /65 g/);
+  assert.match(app.elements.get("analytics-quality").innerHTML, /10 g flagged/);
 });
 
 test("weekly chart includes today when it is the only logged day", () => {
   const app = createAnalyticsApp();
   vm.runInContext(`
+    dayProgress = () => 1;
     state.goals.protein = 100;
     state.entries = [{ id: "today", date: state.date, protein: 10, calories: 0, carbs: 0, fat: 0 }];
     renderAnalytics();`, app.context);
   assert.match(app.elements.get("analytics-chart").innerHTML, /Protein: 10%/);
-  assert.match(app.elements.get("analytics-summary").innerHTML, /-90% under goal/);
+  assert.match(app.elements.get("analytics-summary").innerHTML, /-90% under expected pace/);
 });
 
-test("weekly view includes the seventh completed day and excludes today", () => {
+test("weekly view covers six prior days and today", () => {
   const app = createAnalyticsApp();
   const today = new Date();
   app.context.weekAgo = localDateKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 7));
@@ -158,6 +164,46 @@ test("weekly view includes the seventh completed day and excludes today", () => 
     renderAnalytics();`, app.context);
   const chart = app.elements.get("analytics-chart").innerHTML;
   assert.equal((chart.match(/class="chart-column"/g) || []).length, 7);
-  assert.doesNotMatch(chart, /Protein: 7%/);
-  assert.match(app.elements.get("analytics-summary").innerHTML, /100 g/);
+  assert.match(chart, /Protein: 7%/);
+  assert.match(app.elements.get("analytics-summary").innerHTML, /10 g/);
+});
+
+test("advice checks all nutrients against time-of-day pace with the daily tolerance", () => {
+  const app = createAnalyticsApp();
+  vm.runInContext(`state.goals = { calories: 2000, protein: 100, carbs: 200, fat: 60 };
+    state.entries = [{ calories: 1000, protein: 20, carbs: 30, fat: 10 }];
+    dayProgress = () => 0.5; renderAdvice();`, app.context);
+  const advice = app.elements.get("analytics-advice");
+  assert.match(advice.innerHTML, /Protein: 30 g behind/);
+  assert.match(advice.innerHTML, /Carbohydrates: 70 g behind/);
+  assert.match(advice.innerHTML, /Fat: 20 g behind/);
+  assert.doesNotMatch(advice.innerHTML, /Calories:.*behind/);
+  vm.runInContext(`state.entries = [{ calories: 400, protein: 20, carbs: 40, fat: 12 }];
+    dayProgress = () => 0.2; renderAdvice();`, app.context);
+  assert.match(advice.innerHTML, /On track/);
+  vm.runInContext(`dayProgress = () => 0; state.entries = []; renderAdvice();`, app.context);
+  assert.match(advice.innerHTML, /Nothing logged/);
+  assert.doesNotMatch(advice.innerHTML, /behind/);
+});
+
+test("month view shows today's expected pace even when there is no log today", () => {
+  const app = createAnalyticsApp();
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  app.context.yesterdayKey = localDateKey(yesterday);
+  vm.runInContext(`localPastEntries = [{ id: "y", date: yesterdayKey, protein: 40 }];
+    state.entries = []; analyticsRange = "month"; dayProgress = () => 0.25; renderAnalytics();`, app.context);
+  const chart = app.elements.get("analytics-chart").innerHTML;
+  assert.match(chart, /no log; expected by now: 25% of daily goal/);
+  assert.match(chart, />Today</);
+});
+
+test("averages compare today's partial intake with today's partial goal", () => {
+  const app = createAnalyticsApp();
+  vm.runInContext(`state.goals.protein = 100; dayProgress = () => 0.25;
+    state.entries = [{ id: "today", date: state.date, protein: 25 }];
+    analyticsMetric = "protein"; renderAnalytics();`, app.context);
+  assert.match(app.elements.get("analytics-summary").innerHTML, /At expected pace/);
+  vm.runInContext(`dayProgress = () => 0; renderAnalytics();`, app.context);
+  assert.match(app.elements.get("analytics-summary").innerHTML, /starts at 07:00/);
 });

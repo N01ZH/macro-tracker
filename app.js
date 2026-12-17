@@ -620,14 +620,7 @@ function renderAnalytics() {
   const accountStart = createdAt && !Number.isNaN(createdAt.getTime()) && createdAt <= new Date()
     ? createdAt : earliest;
   const firstDay = new Date(accountStart.getFullYear(), accountStart.getMonth(), accountStart.getDate());
-  const completedWeekStart = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 7);
-  const hasCompletedWeekLog = entries.some((entry) => {
-    const date = dateFromKey(entry.date);
-    return date && date >= firstDay && date >= completedWeekStart && entry.date < todayKey;
-  });
-  const end = analyticsRange === "week" && hasCompletedWeekLog
-    ? new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
-    : today;
+  const end = today;
   const daysBack = analyticsRange === "week" ? 6 : 29;
   const rollingStart = new Date(end.getFullYear(), end.getMonth(), end.getDate() - daysBack);
   const start = analyticsRange === "lifetime"
@@ -646,12 +639,17 @@ function renderAnalytics() {
   const loggedDays = [...totalsByDate.entries()].sort(([a], [b]) => a.localeCompare(b));
   const metrics = analyticsMetric === "all" ? Object.keys(ANALYTICS_METRICS) : [analyticsMetric];
   const goals = Object.fromEntries(metrics.map((key) => [key, Number(state.goals[key]) || DEFAULT_GOALS[key]]));
-  byId("analytics-summary").innerHTML = metrics.map((key) => {
+  const includesToday = loggedDays.some(([date]) => date === todayKey);
+  const averageGoalFraction = loggedDays.length
+    ? (loggedDays.length - (includesToday ? 1 - dayProgress() : 0)) / loggedDays.length : 0;
+  const summaryHtml = metrics.map((key) => {
     const average = loggedDays.length ? loggedDays.reduce((sum, [, totals]) => sum + totals[key], 0) / loggedDays.length : 0;
-    const delta = loggedDays.length ? Math.round((average / goals[key] - 1) * 100) : null;
-    const deltaLabel = delta === null ? "No logs yet" : delta === 0 ? "At goal" : `${delta > 0 ? "+" : ""}${delta}% ${delta > 0 ? "over" : "under"} goal`;
+    const delta = averageGoalFraction > 0 ? Math.round((average / (goals[key] * averageGoalFraction) - 1) * 100) : null;
+    const targetLabel = includesToday ? "expected pace" : "goal";
+    const deltaLabel = !loggedDays.length ? "No logs yet" : delta === null ? "Today's expected goal starts at 07:00" : delta === 0 ? `At ${targetLabel}` : `${delta > 0 ? "+" : ""}${delta}% ${delta > 0 ? "over" : "under"} ${targetLabel}`;
     return `<article class="analytics-stat"><span>${ANALYTICS_METRICS[key].label} average per logged day</span><strong>${loggedDays.length ? `${fmt(average)} ${ANALYTICS_METRICS[key].unit}` : "—"}</strong><span>${deltaLabel}</span></article>`;
   }).join("") + `<article class="analytics-stat"><span>Days with food logged</span><strong>${loggedDays.length}</strong></article>`;
+  if (byId("analytics-summary").innerHTML !== summaryHtml) byId("analytics-summary").innerHTML = summaryHtml;
 
   let chartRecords;
   let chartTitle;
@@ -682,11 +680,13 @@ function renderAnalytics() {
       const key = keyFromDate(date);
       const totals = totalsByDate.get(key);
       chartRecords.push({
-        label: analyticsRange === "week"
+        label: key === todayKey ? "Today" : analyticsRange === "week"
           ? dateLabel(date, { weekday: "short" })
           : dateLabel(date, { day: "numeric" }),
         percents: totals ? Object.fromEntries(metrics.map((metric) => [metric, totals[metric] / goals[metric] * 100])) : null,
         detail: dateLabel(date, { month: "short", day: "numeric" }),
+        goalPercent: key === todayKey ? dayProgress() * 100 : 100,
+        isToday: key === todayKey,
       });
     }
     chartTitle = `Daily ${analyticsMetric === "all" ? "nutrition" : ANALYTICS_METRICS[analyticsMetric].label.toLowerCase()}`;
@@ -696,15 +696,17 @@ function renderAnalytics() {
   const chart = byId("analytics-chart");
   {
     const maximum = Math.max(120, Math.ceil(Math.max(0, ...chartRecords.flatMap((record) => Object.values(record.percents || {}))) / 20) * 20);
-    const goalPosition = Math.min(100, (100 / maximum) * 100);
     chart.innerHTML = chartRecords.map((record) => {
       const detail = record.percents ? metrics.map((key) => `${ANALYTICS_METRICS[key].label}: ${Math.round(record.percents[key])}%`).join(", ") : "no log";
+      const goalPercent = record.goalPercent ?? 100;
+      const goalPosition = Math.min(100, (goalPercent / maximum) * 100);
+      const goalLabel = record.isToday ? `expected by now: ${Math.round(goalPercent)}% of daily goal` : "daily goal: 100%";
       const bars = metrics.map((key) => {
         const percent = record.percents?.[key];
         const height = percent === undefined ? 0 : Math.min(100, percent / maximum * 100);
         return `<span class="chart-bar chart-bar-${key}" style="height:${height}%" title="${ANALYTICS_METRICS[key].label}: ${percent === undefined ? "no log" : `${Math.round(percent)}% of goal`}"></span>`;
       }).join("");
-      return `<div class="chart-column" title="${record.detail}: ${detail}">
+      return `<div class="chart-column" title="${record.detail}: ${detail}; ${goalLabel}">
         <span class="chart-value">${record.percents ? (metrics.length === 1 ? `${Math.round(record.percents[metrics[0]])}%` : "") : "—"}</span>
         <div class="chart-plot"><span class="chart-goal-line" style="bottom:${goalPosition}%"></span><span class="chart-bars">${bars}</span></div>
         <span class="chart-label">${record.label}</span>
@@ -714,9 +716,10 @@ function renderAnalytics() {
       const description = record.percents
         ? metrics.map((key) => `${ANALYTICS_METRICS[key].label} ${Math.round(record.percents[key])}%`).join(", ")
         : "no log";
-      return `${record.label}: ${description}`;
+      const goal = record.isToday ? `, expected by now ${Math.round(record.goalPercent)}% of daily goal` : "";
+      return `${record.label}: ${description}${goal}`;
     }).join("; ");
-    chart.setAttribute("aria-label", `${chartTitle}, percentages of current daily goal. ${accessibleRecords}`);
+    chart.setAttribute("aria-label", `${chartTitle}, percentages of current daily goal. Today's goal line shows expected progress by now. ${accessibleRecords}`);
   }
 
   const periodEntries = entries.filter((entry) => {
@@ -771,26 +774,35 @@ function renderPace(totals) {
 }
 
 function renderAdvice() {
-  const goal = Number(state.goals.calories) || DEFAULT_GOALS.calories;
-  const total = state.entries.reduce((sum, entry) => sum + (Number(entry.calories) || 0), 0);
-  const expected = goal * Math.max(dayProgress(), 0.25);
-  const ratio = expected ? total / expected : 0;
+  const progress = dayProgress();
+  const metrics = Object.keys(ANALYTICS_METRICS);
+  const totals = Object.fromEntries(metrics.map((key) => [key, state.entries.reduce((sum, entry) => sum + (Number(entry[key]) || 0), 0)]));
+  const behind = metrics.filter((key) => {
+    const goal = Number(state.goals[key]) || DEFAULT_GOALS[key];
+    return goal * progress - totals[key] > goal * 0.08;
+  });
+  const calorieGoal = Number(state.goals.calories) || DEFAULT_GOALS.calories;
   let headline = "On track";
   let emoji = "✅";
-  let text = "You're right on track with today's calorie goal. Keep it up!";
+  let text = "Your logged nutrients are on pace for today.";
   if (!state.entries.length) {
+    headline = "No food logged";
     emoji = "📝";
     text = "Nothing logged yet today. Add a meal to get advice.";
-  } else if (ratio > 1.1) {
+  } else if (behind.length) {
+    headline = behind.includes("calories") ? "Starvmaxing" : "Behind pace";
+    emoji = "🥗";
+    text = `${behind.map((key) => {
+      const goal = Number(state.goals[key]) || DEFAULT_GOALS[key];
+      return `${ANALYTICS_METRICS[key].label}: ${fmt(goal * progress - totals[key])} ${ANALYTICS_METRICS[key].unit} behind`;
+    }).join("; ")}. You can catch up throughout the day.`;
+  } else if (totals.calories > calorieGoal * 1.1) {
     headline = "Fatmaxing";
     emoji = "🍔📈";
-    text = `You're ${fmt(total - expected)} kcal ahead of where you'd be by now. Consider lighter options or a walk. 🚶`;
-  } else if (ratio < 0.7) {
-    headline = "Starvmaxing";
-    emoji = "🥗🍽️";
-    text = `You're ${fmt(expected - total)} kcal behind where you'd be by now. Remember to eat enough to fuel your day.`;
+    text = `Calories are ${fmt(totals.calories - calorieGoal)} kcal above today's goal.`;
   }
-  byId("analytics-advice").innerHTML = `<strong>${emoji} ${headline}</strong><span>${text}</span>`;
+  const adviceHtml = `<strong>${emoji} ${headline}</strong><span>${text}</span>`;
+  if (byId("analytics-advice").innerHTML !== adviceHtml) byId("analytics-advice").innerHTML = adviceHtml;
 }
 
 function render() {
@@ -908,12 +920,6 @@ function resetGoalsForm() {
   byId("goals-summary").hidden = false;
   byId("change-goals").hidden = false;
   byId("goals-edit-actions").hidden = true;
-}
-
-function hasAllergenData(product) {
-  return (Array.isArray(product.allergenTags) && product.allergenTags.length > 0)
-    || (Array.isArray(product.traceTags) && product.traceTags.length > 0)
-    || (typeof product.ingredients === "string" && product.ingredients.trim() !== "");
 }
 
 function assessAllergens(product, selections) {
@@ -1127,31 +1133,29 @@ function renderLookupProduct(product) {
   const selections = Array.isArray(state.profile?.allergies) ? state.profile.allergies : [];
   if (selections.length) {
     const assessment = assessAllergens(product, selections);
-    const noData = !hasAllergenData(product);
-    if (assessment.declared.length || assessment.possible.length || noData) {
-    const warning = document.createElement("div");
-    warning.className = "allergy-warning";
-    warning.setAttribute("role", "alert");
-    const heading = document.createElement("strong");
-    heading.textContent = "Allergy warning";
-    warning.append(heading);
-    if (assessment.declared.length) {
-      const line = document.createElement("p");
-      line.textContent = `Declared allergens: ${assessment.declared.join(", ")}.`;
-      warning.append(line);
+    if (assessment.declared.length || assessment.possible.length) {
+      const warning = document.createElement("div");
+      warning.className = "allergy-warning";
+      warning.setAttribute("role", "alert");
+      const heading = document.createElement("strong");
+      heading.textContent = "Allergy warning";
+      warning.append(heading);
+      if (assessment.declared.length) {
+        const line = document.createElement("p");
+        line.textContent = `Declared allergens: ${assessment.declared.join(", ")}.`;
+        warning.append(line);
+      }
+      if (assessment.possible.length) {
+        const line = document.createElement("p");
+        line.textContent = `Possible ingredient or trace match: ${assessment.possible.join(", ")}.`;
+        warning.append(line);
+      }
+      result.append(warning);
     }
-    if (assessment.possible.length) {
-      const line = document.createElement("p");
-      line.textContent = `Possible ingredient or trace match: ${assessment.possible.join(", ")}.`;
-      warning.append(line);
-    }
-    if (noData) {
-      const note = document.createElement("p");
-      note.textContent = "Safety is unknown: product data can be incomplete or outdated. Always check the package and consult a health professional if unsure.";
-      warning.append(note);
-    }
-    result.append(warning);
-    }
+    const note = document.createElement("p");
+    note.className = "form-note lookup-allergen-note";
+    note.textContent = "Product data can be incomplete or outdated. Always check the package for allergens.";
+    result.append(note);
   }
   const facts = document.createElement("div");
   facts.className = "lookup-macros";
@@ -1841,17 +1845,46 @@ document.querySelectorAll("[data-analytics-range]").forEach((tab) => {
 });
 
 byId("analytics-metric").addEventListener("change", (event) => {
-  analyticsMetric = event.currentTarget.value;
+  analyticsMetric = event.target.value;
+  byId("analytics-metric-selected").textContent = event.target.nextElementSibling.textContent;
   renderAnalytics();
 });
 
+byId("analytics-metric").addEventListener("keydown", (event) => {
+  if ((event.key === "Escape" || (event.key === "Enter" && event.target.matches('input[type="radio"]'))) && event.currentTarget.open) {
+    event.preventDefault();
+    event.currentTarget.open = false;
+    event.currentTarget.querySelector("summary").focus();
+  }
+});
+byId("analytics-metric").addEventListener("click", (event) => {
+  if (event.target.matches('input[type="radio"]') && event.detail > 0) {
+    event.currentTarget.open = false;
+    event.currentTarget.querySelector("summary").focus();
+  }
+});
+document.addEventListener("click", (event) => {
+  const menu = byId("analytics-metric");
+  if (menu.open && !menu.contains(event.target)) menu.open = false;
+});
+
+function refreshTimePace() {
+  const totals = Object.fromEntries(["calories", ...MACROS].map((key) =>
+    [key, state.entries.reduce((sum, entry) => sum + (Number(entry[key]) || 0), 0)]));
+  renderPace(totals);
+  renderAdvice();
+  if (!byId("analytics-panel").hidden) renderAnalytics();
+}
+
 window.addEventListener("focus", () => {
   refreshDate();
+  refreshTimePace();
   refreshAccountInBackground();
 });
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
     refreshDate();
+    refreshTimePace();
     refreshAccountInBackground();
   }
 });
@@ -1876,7 +1909,10 @@ window.addEventListener("storage", (event) => {
 });
 setInterval(() => {
   refreshDate();
-  if (!document.hidden) refreshAccountInBackground();
+  if (!document.hidden) {
+    refreshTimePace();
+    refreshAccountInBackground();
+  }
 }, 15_000);
 
 initializeTheme();
