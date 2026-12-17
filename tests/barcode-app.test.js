@@ -172,6 +172,37 @@ test("scanner warns only on a match and reminds users that product data may be i
   assert.match(warning.children.map((child) => child.textContent).join(" "), /Declared allergens: Milk/);
 });
 
+test("adding a scanned product opens an alert for declared and possible allergen matches", () => {
+  const app = createApp();
+  const elements = new Map();
+  function element() {
+    return {
+      children: [], textContent: "", append(...items) { this.children.push(...items); },
+      replaceChildren() { this.children = []; }, setAttribute() {},
+      addEventListener(type, handler) { this.handlers ||= {}; this.handlers[type] = handler; },
+      setCustomValidity() {},
+    };
+  }
+  app.context.document.getElementById = (id) => {
+    if (!elements.has(id)) elements.set(id, element());
+    return elements.get(id);
+  };
+  app.context.document.createElement = element;
+  app.context.document.createTextNode = (text) => ({ textContent: text });
+  app.context.window.MacroTrackerProteinQuality = { estimateProteinQuality: () => ({ reason: "unknown" }) };
+  vm.runInContext(`state.profile = { allergies: ["milk", "peanuts"] };
+    globalThis.events = []; addEntry = () => events.push("added");
+    closeModal = () => events.push("closed"); showToast = () => {};
+    showModal = () => events.push("alert");
+    renderLookupProduct({ name: "Food", allergenTags: ["en:milk"], traceTags: ["en:peanuts"],
+      calories: 1, protein: 1, carbs: 1, fat: 1 });`, app.context);
+  const actions = elements.get("lookup-result").children.find((child) => child.className === "lookup-actions");
+  actions.children[1].handlers.click();
+  assert.deepEqual(Array.from(app.context.events), ["added", "closed", "alert"]);
+  assert.match(elements.get("allergen-alert-details").textContent, /Declared allergens: Milk/);
+  assert.match(elements.get("allergen-alert-details").textContent, /Possible allergen or trace: Peanuts/);
+});
+
 test("drink package volume defaults to a whole bottle and scales its macros", () => {
   const app = createApp();
   app.context.product = {

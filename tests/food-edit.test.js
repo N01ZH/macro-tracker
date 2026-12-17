@@ -130,3 +130,21 @@ test("food-list edit click and form submit update the in-memory entry without re
   assert.equal(entry.proteinQualityOverride, "low");
   assert.equal(vm.runInContext("state.entries.length", app.context), 1);
 });
+
+test("adding a manual food opens an allergen alert only for matching ingredients", () => {
+  const app = createApp();
+  vm.runInContext(`state.profile = { allergies: ["milk"] };
+    addEntry = () => {}; closeModal = () => {}; showToast = () => {};
+    globalThis.shown = []; showModal = (modal) => shown.push(modal);`, app.context);
+  const start = app.source.indexOf('byId("food-form").addEventListener("submit"');
+  const end = app.source.indexOf('byId("barcode-form").addEventListener', start);
+  vm.runInContext(app.source.slice(start, end), app.context);
+  app.form.values = { name: "Food", ingredients: "milk", amount: "100", calories: "1", protein: "1", carbs: "1", fat: "1" };
+  app.form.handlers.submit({ preventDefault() {}, currentTarget: app.form });
+  assert.equal(app.context.shown.length, 1);
+  assert.equal(app.context.shown[0], app.elements.get("allergen-alert-modal"));
+  assert.match(app.elements.get("allergen-alert-details").textContent, /Possible allergen or trace: Milk/);
+  app.form.values.ingredients = "water";
+  app.form.handlers.submit({ preventDefault() {}, currentTarget: app.form });
+  assert.equal(app.context.shown.length, 1);
+});

@@ -57,7 +57,7 @@ let analyticsRange = "week";
 let analyticsMetric = "all";
 
 const byId = (id) => document.getElementById(id);
-const modals = ["food-modal", "scanner-modal", "settings-modal"].map(byId);
+const modals = ["food-modal", "scanner-modal", "settings-modal", "allergen-alert-modal"].map(byId);
 
 function loadState(storageKey = STORAGE_KEY, fallbackKey = null) {
   try {
@@ -940,6 +940,17 @@ function assessAllergens(product, selections) {
   return { declared, possible };
 }
 
+function showAddedAllergenAlert(product) {
+  const selections = Array.isArray(state.profile?.allergies) ? state.profile.allergies : [];
+  const assessment = assessAllergens(product, selections);
+  if (!assessment.declared.length && !assessment.possible.length) return;
+  const messages = [];
+  if (assessment.declared.length) messages.push(`Declared allergens: ${assessment.declared.join(", ")}.`);
+  if (assessment.possible.length) messages.push(`Possible allergen or trace: ${assessment.possible.join(", ")}.`);
+  byId("allergen-alert-details").textContent = messages.join(" ");
+  showModal(byId("allergen-alert-modal"));
+}
+
 function showToast(message) {
   const toast = byId("toast");
   toast.textContent = message;
@@ -1211,6 +1222,7 @@ function renderLookupProduct(product) {
     byId("barcode-input").value = "";
     result.hidden = true;
     showToast(`${product.name} added to today's log.`);
+    showAddedAllergenAlert(product);
   });
   actions.append(amountInput, addButton);
   result.append(actions);
@@ -1528,6 +1540,7 @@ byId("food-form").addEventListener("submit", (event) => {
   addEntry(product, amount);
   closeModal(byId("food-modal"));
   showToast(`${name} added to today's log.`);
+  showAddedAllergenAlert(product);
 });
 
 byId("barcode-form").addEventListener("submit", (event) => {

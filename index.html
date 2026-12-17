@@ -7,15 +7,15 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261217-16">
-    <script src="supabase-config.js?v=20261217-16" defer></script>
-    <script src="username-utils.js?v=20261217-16" defer></script>
-    <script src="supabase-client.js?v=20261217-16" defer></script>
-    <script src="goal-targets.js?v=20261217-16" defer></script>
-    <script src="protein-quality.js?v=20261217-16" defer></script>
-    <script src="food-data-central.js?v=20261217-16" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261217-16" defer></script>
-    <script src="app.js?v=20261217-16" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261217-17">
+    <script src="supabase-config.js?v=20261217-17" defer></script>
+    <script src="username-utils.js?v=20261217-17" defer></script>
+    <script src="supabase-client.js?v=20261217-17" defer></script>
+    <script src="goal-targets.js?v=20261217-17" defer></script>
+    <script src="protein-quality.js?v=20261217-17" defer></script>
+    <script src="food-data-central.js?v=20261217-17" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261217-17" defer></script>
+    <script src="app.js?v=20261217-17" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -160,6 +160,17 @@
         </section>
       </main>
       <footer><span>Small steps, <strong>better habits.</strong></span><span>MADE FOR YOUR EVERYDAY</span></footer>
+    </div>
+
+    <div class="modal-backdrop" id="allergen-alert-modal" hidden>
+      <section class="modal" role="alertdialog" aria-modal="true" aria-labelledby="allergen-alert-title" aria-describedby="allergen-alert-details allergen-alert-guidance">
+        <div class="modal-header">
+          <div><p class="eyebrow">ALLERGY WARNING</p><h2 id="allergen-alert-title">You are dead as fuuuck! SUpa kill!</h2></div>
+        </div>
+        <div class="allergy-warning"><strong id="allergen-alert-details"></strong></div>
+        <p id="allergen-alert-guidance">A food matching your selected allergies was added to your log. Check the package before eating. If you have symptoms of a severe allergic reaction, call emergency services immediately.</p>
+        <button class="button button-primary button-wide" type="button" data-close>Close</button>
+      </section>
     </div>
 
     <div class="modal-backdrop" id="food-modal" hidden>
