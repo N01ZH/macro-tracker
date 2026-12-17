@@ -225,7 +225,7 @@ test("ChatGPT summary includes saved profile and food data but excludes account 
     refreshChatGPTSummary();`, app.context);
   const summary = app.elements.get("analytics-copy-fallback").value;
   for (const value of ["1990-05-01", "female", "170", "65", "moderate", "strength", "maintain",
-    "milk", "Old food", "Today's food", "2020-01-02", "oats", "dailyGoals"]) assert.ok(summary.includes(value), value);
+    "Milk", "Old food", "Today's food", "2020-01-02", "oats", "DAILY GOALS"]) assert.ok(summary.includes(value), value);
   assert.doesNotMatch(summary, /private-account-id|private@example\.test|do-not-export/);
   assert.match(summary, /Today's log may be incomplete/);
 });
@@ -234,9 +234,31 @@ test("ChatGPT summary handles missing profile and logs without fabricating value
   const app = createAnalyticsApp();
   vm.runInContext("refreshChatGPTSummary();", app.context);
   const summary = app.elements.get("analytics-copy-fallback").value;
-  assert.match(summary, /"age": null/);
-  assert.match(summary, /"foodLog": \[\]/);
-  assert.match(summary, /missing value is unknown/);
+  assert.match(summary, /Age: not recorded/);
+  assert.match(summary, /No food logged/);
+  assert.match(summary, /Missing values are unknown/);
+});
+
+test("ChatGPT summary groups foods by day and rounds totals without hiding missing data", () => {
+  const app = createAnalyticsApp();
+  vm.runInContext(`state.entries = [
+    { id: "one", date: state.date, name: "First food", brand: "Brand", amount: 100, unit: "g",
+      calories: 127.19999999999999, protein: 28.799999999999997, carbs: 0, fat: 1.2,
+      ingredients: "oats", allergenTags: ["en:gluten"], traceTags: ["en:milk"], barcode: "123",
+      proteinQualityOverride: "low" },
+    { id: "two", date: state.date, name: "Second food", amount: 30,
+      calories: 72.8, protein: null, carbs: 20, fat: 0 },
+  ]; refreshChatGPTSummary();`, app.context);
+  const summary = app.elements.get("analytics-copy-fallback").value;
+  assert.match(summary, /Daily total: 200 kcal \| 28\.8 g protein \(partial\) \| 20 g carbs \| 1\.2 g fat/);
+  assert.match(summary, /First food \(Brand\), 100 g: 127\.2 kcal \| 28\.8 g protein/);
+  assert.match(summary, /Second food, 30 \(unit not recorded\): 72\.8 kcal \| unknown g protein/);
+  assert.match(summary, /Ingredients: oats/);
+  assert.match(summary, /Declared allergen tags: en:gluten/);
+  assert.match(summary, /Possible trace tags: en:milk/);
+  assert.match(summary, /Barcode: 123/);
+  assert.match(summary, /Protein-quality override: low/);
+  assert.doesNotMatch(summary, /127\.199999|28\.799999|"foodLog"/);
 });
 
 test("clipboard failure selects the editable summary for manual copying", async () => {

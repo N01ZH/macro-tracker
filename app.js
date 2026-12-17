@@ -610,25 +610,74 @@ function keyFromDate(date) {
 
 function buildChatGPTSummary() {
   const profile = state.profile || {};
-  const fields = ["birthDate", "sex", "heightCm", "weightKg", "activityLevel", "trainingType", "weightGoal", "allergies"];
-  const savedProfile = Object.fromEntries(fields.map((key) => [key, profile[key] ?? null]));
-  savedProfile.age = profile.birthDate ? calculateAgeFromBirthDate(profile.birthDate) : (profile.age ?? null);
-  const entryFields = ["date", "name", "brand", "amount", "unit", "calories", "protein", "carbs", "fat",
-    "ingredients", "allergenTags", "traceTags", "barcode", "proteinQualityOverride"];
-  const entries = allFoodEntries().map((entry) =>
-    Object.fromEntries(entryFields.map((key) => [key, entry[key] ?? null])));
-  const data = {
-    generatedAt: new Date().toISOString(),
-    profile: savedProfile,
-    dailyGoals: Object.fromEntries(["calories", ...MACROS].map((key) => [key, state.goals[key] ?? null])),
-    foodLog: entries,
+  const age = profile.birthDate ? calculateAgeFromBirthDate(profile.birthDate) : profile.age;
+  const value = (item) => item === undefined || item === null || item === "" ? "not recorded" : String(item);
+  const number = (item) => {
+    if (typeof item !== "number" && (typeof item !== "string" || !item.trim())) return null;
+    const parsed = Number(item);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
   };
-  return [
-    "Please assess my nutrition using the following MacroTracker data and offer practical, general guidance, not a medical diagnosis.",
-    "Calories are kcal and macros are grams. A missing value is unknown, not zero. Today's log may be incomplete.",
-    "Allergy and protein-quality data may be incomplete; do not assume any food is safe based on missing data.",
-    JSON.stringify(data, null, 2),
-  ].join("\n\n");
+  const quantity = (item) => {
+    const parsed = number(item);
+    if (parsed === null) return "unknown";
+    if (parsed > 0 && parsed < 0.005) return "<0.01";
+    return parsed.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  };
+  const labels = {
+    sedentary: "mostly sitting", light: "light activity", moderate: "moderately active", high: "very active",
+    general: "no structured training", endurance: "endurance", strength: "strength training", sports: "sports",
+    maintain: "maintain weight", lose: "lose weight", gain: "gain weight", unspecified: "unspecified",
+  };
+  const describe = (item) => labels[item] || value(item);
+  const allergies = Array.isArray(profile.allergies)
+    ? (profile.allergies.length ? profile.allergies.map((id) => ALLERGENS.find((item) => item.id === id)?.label || id).join(", ") : "none selected")
+    : "not recorded";
+  const metrics = [["calories", "kcal"], ["protein", "g protein"], ["carbs", "g carbs"], ["fat", "g fat"]];
+  const lines = [
+    "Please assess my nutrition and give practical, general guidance, not a medical diagnosis.",
+    "Today's log may be incomplete. Missing values are unknown, not zero. Allergy and protein-quality data may be incomplete; never assume a food is safe from missing information.",
+    "",
+    "PROFILE",
+    `Age: ${value(age)}; date of birth: ${value(profile.birthDate)}; sex used for estimates: ${describe(profile.sex)}.`,
+    `Height: ${quantity(profile.heightCm)} cm; weight: ${quantity(profile.weightKg)} kg.`,
+    `Activity: ${describe(profile.activityLevel)}; training: ${describe(profile.trainingType)}; goal: ${describe(profile.weightGoal)}.`,
+    `Selected allergies: ${allergies}.`,
+    "",
+    "DAILY GOALS",
+    metrics.map(([key, unit]) => `${quantity(state.goals[key])} ${unit}`).join(" | "),
+    "",
+    "FOOD LOG (all available history)",
+  ];
+  const byDate = new Map();
+  for (const entry of allFoodEntries()) {
+    const date = typeof entry.date === "string" && entry.date ? entry.date : "Date not recorded";
+    if (!byDate.has(date)) byDate.set(date, []);
+    byDate.get(date).push(entry);
+  }
+  if (!byDate.size) lines.push("No food logged.");
+  for (const [date, entries] of [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const totals = metrics.map(([key, unit]) => {
+      const amounts = entries.map((entry) => number(entry[key]));
+      const recorded = amounts.filter((amount) => amount !== null);
+      if (!recorded.length) return `unknown ${unit}`;
+      const total = recorded.reduce((sum, amount) => sum + amount, 0);
+      return `${quantity(total)} ${unit}${recorded.length < entries.length ? " (partial)" : ""}`;
+    }).join(" | ");
+    lines.push("", `${date}${date === state.date ? " (today; log may be incomplete)" : ""}`, `Daily total: ${totals}`);
+    for (const entry of entries) {
+      const name = value(entry.name);
+      const brand = entry.brand ? ` (${entry.brand})` : "";
+      const portion = number(entry.amount) === null ? "amount unknown" : `${quantity(entry.amount)} ${entry.unit || "(unit not recorded)"}`;
+      const nutrition = metrics.map(([key, unit]) => `${quantity(entry[key])} ${unit}`).join(" | ");
+      lines.push(`- ${name}${brand}, ${portion}: ${nutrition}`);
+      if (entry.ingredients) lines.push(`  Ingredients: ${entry.ingredients}`);
+      if (Array.isArray(entry.allergenTags) && entry.allergenTags.length) lines.push(`  Declared allergen tags: ${entry.allergenTags.join(", ")}`);
+      if (Array.isArray(entry.traceTags) && entry.traceTags.length) lines.push(`  Possible trace tags: ${entry.traceTags.join(", ")}`);
+      if (entry.barcode) lines.push(`  Barcode: ${entry.barcode}`);
+      if (entry.proteinQualityOverride && entry.proteinQualityOverride !== "auto") lines.push(`  Protein-quality override: ${entry.proteinQualityOverride}`);
+    }
+  }
+  return lines.join("\n");
 }
 
 function refreshChatGPTSummary() {
