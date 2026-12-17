@@ -1553,7 +1553,13 @@ byId("signout-button").addEventListener("click", async () => {
   try {
     activationGeneration += 1;
     clearTimeout(cloudSyncTimer);
-    if (cloudSyncReady) await cloudSyncNowBeforeSignout();
+    if (cloudSyncReady) {
+      try {
+        await cloudSyncNowBeforeSignout();
+      } catch (error) {
+        console.warn("Could not finish the final account sync before sign-out:", error);
+      }
+    }
     await window.MacroMateSupabase.signOut();
     currentUser = null;
     cloudSyncReady = false;

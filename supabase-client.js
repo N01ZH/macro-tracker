@@ -75,8 +75,17 @@
         saveSession(null);
         return null;
       }
-      const refreshed = await authRequest("token?grant_type=refresh_token", { refresh_token: current.refresh_token });
-      return saveSession(refreshed);
+      try {
+        const refreshed = await authRequest("token?grant_type=refresh_token", { refresh_token: current.refresh_token });
+        return saveSession(refreshed);
+      } catch (error) {
+        if (/invalid refresh token|refresh token (not found|is invalid)/i.test(error.message || "")) {
+          saveSession(null);
+          localStorage.removeItem(callbackKey);
+          return null;
+        }
+        throw error;
+      }
     })();
     try {
       return await refreshPromise;
@@ -176,8 +185,16 @@
   }
 
   async function signOut() {
-    const session = await getSession();
-    if (session) await authRequest("logout", undefined, session.access_token);
+    const session = peekSession();
+    if (session?.access_token) {
+      try {
+        await authRequest("logout", undefined, session.access_token);
+      } catch (error) {
+        // The refresh or access token may already be revoked. Local sign-out
+        // must still succeed and clear the stale browser session.
+        console.error("Could not revoke the remote MacroTracker session:", error);
+      }
+    }
     saveSession(null);
     localStorage.removeItem(callbackKey);
   }

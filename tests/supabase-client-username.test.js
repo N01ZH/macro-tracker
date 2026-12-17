@@ -103,6 +103,37 @@ test("invalid usernames are rejected before making a sign-in request", async () 
   assert.equal(requests.length, 0);
 });
 
+test("sign-out clears a stale local session when remote logout is rejected", async () => {
+  const stored = new Map([["macromate.supabase.session", JSON.stringify({
+    access_token: "expired-access",
+    refresh_token: "missing-refresh",
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+  })]]);
+  const { client, requests } = createClient(async () => new Response(JSON.stringify({
+    msg: "Invalid Refresh Token: Refresh Token Not Found",
+  }), { status: 400 }), { stored });
+
+  await client.signOut();
+
+  assert.equal(requests.length, 1);
+  assert.match(requests[0][0], /\/auth\/v1\/logout$/);
+  assert.equal(stored.has("macromate.supabase.session"), false);
+});
+
+test("expired session refresh clears an invalid refresh token without throwing", async () => {
+  const stored = new Map([["macromate.supabase.session", JSON.stringify({
+    access_token: "expired-access",
+    refresh_token: "missing-refresh",
+    expires_at: Math.floor(Date.now() / 1000) - 1,
+  })]]);
+  const { client } = createClient(async () => new Response(JSON.stringify({
+    msg: "Invalid Refresh Token: Refresh Token Not Found",
+  }), { status: 400 }), { stored });
+
+  assert.equal(await client.getSession(), null);
+  assert.equal(stored.has("macromate.supabase.session"), false);
+});
+
 test("conditionally updates account data using its last known revision", async () => {
   const { client, requests, stored } = createClient(async () => Response.json([{ revision: "new-revision" }]));
   stored.set("macromate.supabase.session", JSON.stringify({
