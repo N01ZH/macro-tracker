@@ -74,7 +74,7 @@ test("the HTML supplies mutually exclusive theme controls required by the app", 
   assert.doesNotMatch(html, /Extra dark/);
 });
 
-test("theme artwork has non-interactive, non-repeating decorations on both sides", () => {
+test("theme artwork has non-interactive side decorations and a background pattern", () => {
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   const artwork = html.slice(html.indexOf('<div class="black-pattern'), html.indexOf('<div id="goal-glow"'));
   for (const theme of ["black", "girly"]) {
@@ -82,10 +82,29 @@ test("theme artwork has non-interactive, non-repeating decorations on both sides
   }
   assert.equal((artwork.match(/class="theme-art-side theme-art-left"/g) || []).length, 2);
   assert.equal((artwork.match(/class="theme-art-side theme-art-right"/g) || []).length, 2);
-  assert.doesNotMatch(artwork, /<pattern\b/);
+  for (const theme of ["black", "girly"]) {
+    assert.match(artwork, new RegExp(`<pattern id="${theme}-scatter"`));
+    assert.match(artwork, new RegExp(`fill="url\\(#${theme}-scatter\\)"`));
+  }
   for (const [, id] of artwork.matchAll(/<use href="#([^"]+)"/g)) {
     assert.ok(artwork.includes(`id="${id}"`), `Missing artwork definition: ${id}`);
   }
+});
+
+test("footer presents the support address and a decorative bicep", () => {
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const footer = html.match(/<footer>([\s\S]*?)<\/footer>/)[1];
+  assert.match(footer, /For support email at <a href="mailto:idontcare@IamGmail\.com">idontcare@IamGmail\.com<\/a> ❤️/);
+  assert.match(footer, /<svg class="footer-bicep"[^>]*aria-hidden="true"/);
+  assert.match(footer, /MADE FOR YOUR EVERYDAY/);
+  assert.doesNotMatch(footer, /Small steps/);
+});
+
+test("goal arm starts with the under-goal illustration visible", () => {
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  assert.match(html, /<span id="goal-arm-under" class="goal-arm-under"><svg/);
+  assert.match(html, /<span id="goal-arm-met" class="goal-arm-met" hidden><svg/);
+  assert.match(html, /id="goal-arm" class="goal-arm" role="img" aria-label="Daily calorie goal not yet reached"/);
 });
 
 test("country settings are in Account between the signed-in card and account actions", () => {

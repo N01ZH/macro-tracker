@@ -1227,7 +1227,11 @@ function render() {
     for (const key of ["calories", ...MACROS]) sum[key] += Number(entry[key]) || 0;
     return sum;
   }, { calories: 0, protein: 0, carbs: 0, fat: 0 });
-  byId("goal-glow").hidden = totals.calories < (Number(state.goals.calories) || DEFAULT_GOALS.calories);
+  const calorieGoalReached = totals.calories >= (Number(state.goals.calories) || DEFAULT_GOALS.calories);
+  byId("goal-glow").hidden = !calorieGoalReached;
+  byId("goal-arm-under").hidden = calorieGoalReached;
+  byId("goal-arm-met").hidden = !calorieGoalReached;
+  byId("goal-arm").setAttribute("aria-label", calorieGoalReached ? "Daily calorie goal reached" : "Daily calorie goal not yet reached");
   const lowerQualityProtein = state.entries.reduce((sum, entry) => {
     const estimate = window.MacroTrackerProteinQuality.estimateProteinQuality({
       name: entry.name,
@@ -2010,7 +2014,7 @@ async function stopCamera() {
 
 byId("add-food-button").addEventListener("click", openAddFoodForm);
 
-if (["theme-choices", "theme-light", "theme-girly", "goal-glow", "account-signed-in-actions", "profile-form", "profile-country",
+if (["theme-choices", "theme-light", "theme-girly", "goal-glow", "goal-arm", "goal-arm-under", "goal-arm-met", "account-signed-in-actions", "profile-form", "profile-country",
   "country-summary", "country-suggestions", "change-country", "cancel-country", "goals-summary", "allergy-summary",
   "summary-calories", "summary-protein", "summary-carbs", "summary-fat",
   "change-allergies", "cancel-allergies"].some((id) => !byId(id))) {

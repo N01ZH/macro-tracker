@@ -7,10 +7,10 @@ const test = require("node:test");
 const vm = require("node:vm");
 const proteinQuality = require("../protein-quality.js");
 
-test("daily calorie goal glow follows the current total and goal", () => {
+test("daily calorie goal arm and glow follow the current total and goal", () => {
   const elements = new Map();
   const element = () => ({
-    style: {}, setAttribute() {},
+    style: {}, setAttribute(name, value) { this[name] = value; },
     replaceChildren(...children) { this.children = children; },
     querySelector() { return { textContent: "" }; },
   });
@@ -29,12 +29,24 @@ test("daily calorie goal glow follows the current total and goal", () => {
     state.entries = [{ id: "1", date: state.date, name: "Food", amount: 100,
       calories: 1999, protein: 1, carbs: 1, fat: 1 }]; render();`, context);
   assert.equal(elements.get("goal-glow").hidden, true);
+  assert.equal(elements.get("goal-arm-under").hidden, false);
+  assert.equal(elements.get("goal-arm-met").hidden, true);
+  assert.equal(elements.get("goal-arm")["aria-label"], "Daily calorie goal not yet reached");
   vm.runInContext("state.entries[0].calories = 2000; render()", context);
   assert.equal(elements.get("goal-glow").hidden, false);
+  assert.equal(elements.get("goal-arm-under").hidden, true);
+  assert.equal(elements.get("goal-arm-met").hidden, false);
+  assert.equal(elements.get("goal-arm")["aria-label"], "Daily calorie goal reached");
+  vm.runInContext("state.entries[0].calories = 2100; render()", context);
+  assert.equal(elements.get("goal-arm-met").hidden, false);
   vm.runInContext("state.goals.calories = 2100; render()", context);
-  assert.equal(elements.get("goal-glow").hidden, true);
+  assert.equal(elements.get("goal-glow").hidden, false);
+  vm.runInContext("state.goals.calories = 2200; render()", context);
+  assert.equal(elements.get("goal-arm-under").hidden, false);
+  assert.equal(elements.get("goal-arm-met").hidden, true);
   vm.runInContext("state.entries = []; render()", context);
   assert.equal(elements.get("goal-glow").hidden, true);
+  assert.equal(elements.get("goal-arm-under").hidden, false);
 });
 
 test("food units cannot inject HTML into the food log", () => {
