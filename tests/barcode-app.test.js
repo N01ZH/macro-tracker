@@ -147,7 +147,7 @@ test("a failed lookup tells users with allergies that safety is unknown", async 
   assert.match(app.context.document.getElementById("barcode-error").textContent, /safety is unknown/i);
 });
 
-test("a found product with missing allergen data shows an unknown-safety warning", () => {
+test("scanner warns only on a match and reminds users that product data may be incomplete", () => {
   const app = createApp();
   function element() {
     return {
@@ -163,9 +163,13 @@ test("a found product with missing allergen data shows an unknown-safety warning
   app.context.window.MacroTrackerProteinQuality = { estimateProteinQuality: () => ({ reason: "unknown" }) };
   vm.runInContext(`state.profile = { allergies: ["milk"] };
     renderLookupProduct({ name: "Food", calories: 1, protein: 1, carbs: 1, fat: 1 });`, app.context);
+  assert.equal(result.children.find((child) => child.className === "allergy-warning"), undefined);
+  assert.match(result.children.find((child) => child.className === "form-note lookup-allergen-note").textContent, /check the package/i);
+  vm.runInContext(`renderLookupProduct({ name: "Food", allergenTags: ["en:peanuts"], calories: 1, protein: 1, carbs: 1, fat: 1 });`, app.context);
+  assert.equal(result.children.find((child) => child.className === "allergy-warning"), undefined);
+  vm.runInContext(`renderLookupProduct({ name: "Food", allergenTags: ["en:milk"], calories: 1, protein: 1, carbs: 1, fat: 1 });`, app.context);
   const warning = result.children.find((child) => child.className === "allergy-warning");
-  assert.ok(warning);
-  assert.match(warning.children.map((child) => child.textContent).join(" "), /safety is unknown/i);
+  assert.match(warning.children.map((child) => child.textContent).join(" "), /Declared allergens: Milk/);
 });
 
 test("drink package volume defaults to a whole bottle and scales its macros", () => {

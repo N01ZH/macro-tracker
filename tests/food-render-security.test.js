@@ -46,7 +46,7 @@ test("food units cannot inject HTML into the food log", () => {
   assert.match(html, /100 g/);
 });
 
-test("food badges follow current allergies and distinguish declared, possible and unknown", () => {
+test("food badges only show declared or possible allergen matches", () => {
   const elements = new Map();
   const element = () => ({
     style: {}, setAttribute() {},
@@ -79,9 +79,59 @@ test("food badges follow current allergies and distinguish declared, possible an
   vm.runInContext('state.profile.allergies = ["soybeans"]; render()', context);
   assert.match(html(), />Possible allergen</);
   vm.runInContext('state.profile.allergies = ["eggs"]; render()', context);
-  assert.match(html(), />Safety unknown</);
+  assert.doesNotMatch(html(), />Safety unknown</);
   vm.runInContext('state.entries[0] = { ...state.entries[0], allergenTags: null, traceTags: null, ingredients: "" }; render()', context);
-  assert.match(html(), />Safety unknown</);
+  assert.doesNotMatch(html(), />Safety unknown</);
   vm.runInContext('state.profile.allergies = []; render()', context);
   assert.doesNotMatch(html(), /allergen-badge/);
+});
+
+test("protein quality is not shown for foods with no protein", () => {
+  const elements = new Map();
+  const element = () => ({
+    style: {}, setAttribute() {},
+    replaceChildren(...children) { this.children = children; },
+    querySelector() { return { textContent: "" }; },
+  });
+  const context = vm.createContext({
+    window: { MacroMateSupabase: { peekSession: () => null }, MacroTrackerProteinQuality: proteinQuality },
+    localStorage: { getItem: () => null },
+    document: {
+      getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
+      createElement: element,
+    },
+    Date, Intl, console, setTimeout, clearTimeout,
+  });
+  const source = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
+  vm.runInContext(source.slice(0, source.indexOf('byId("add-food-button").addEventListener')), context);
+  vm.runInContext(`state.entries = [
+    { id: "1", date: state.date, name: "Cola", amount: 330, calories: 139, protein: 0, carbs: 35, fat: 0 }
+  ]; state.profile = { allergies: [] }; render();`, context);
+  const html = elements.get("food-list").children[0].innerHTML;
+  assert.doesNotMatch(html, /protein quality unverified|lower-quality estimate/);
+});
+
+test("daily pace markers align to the expected position on all macro bars", () => {
+  const elements = new Map();
+  const element = () => ({
+    style: {}, setAttribute() {},
+    replaceChildren() {},
+    querySelector() { return { textContent: "" }; },
+  });
+  const context = vm.createContext({
+    window: { MacroMateSupabase: { peekSession: () => null }, MacroTrackerProteinQuality: proteinQuality },
+    localStorage: { getItem: () => null },
+    document: {
+      getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
+      createElement: element,
+    },
+    Date, Intl, console, setTimeout, clearTimeout,
+  });
+  const source = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
+  vm.runInContext(source.slice(0, source.indexOf('byId("add-food-button").addEventListener')), context);
+  vm.runInContext(`dayProgress = () => 0.5;
+    renderPace({ calories: 1000, protein: 75, carbs: 110, fat: 32 });`, context);
+  for (const key of ["calories", "protein", "carbs", "fat"]) {
+    assert.equal(elements.get(`${key}-pace-marker`).style.left, "50%");
+  }
 });

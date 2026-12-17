@@ -84,6 +84,43 @@ test("refresh pulls another session's food and goals without writing them back",
   assert.equal(app.writes.length, 0);
 });
 
+test("sign-in merges the previous tab's today, history, and goals with account data", async () => {
+  const yesterday = "2000-01-01";
+  const guest = {
+    goals: { calories: 1750, protein: 120, carbs: 190, fat: 55 },
+    profile: { allergies: ["milk"], birthDate: "1990-01-01" },
+    entries: [
+      { id: "guest-today", date: "replace-me", calories: 300 },
+      { id: "guest-history", date: yesterday, calories: 500 },
+    ],
+  };
+  guest.entries[0].date = new Date().toISOString().slice(0, 10);
+  const remote = {
+    revision: "first",
+    entries: [{ id: "account-today", date: guest.entries[0].date, calories: 700 }],
+    goals: {},
+    profile: null,
+  };
+  const app = createAccountApp({ guest, remote });
+  app.context.guestData = guest;
+
+  const synced = await vm.runInContext(
+    'activateAccount({ id: "user-1" }, { guestData: guestData })',
+    app.context,
+  );
+
+  assert.equal(synced, true);
+  assert.equal(vm.runInContext("state.goals.calories", app.context), 1750);
+  assert.equal(vm.runInContext("state.profile.allergies[0]", app.context), "milk");
+  assert.equal(vm.runInContext("state.entries.length", app.context), 2);
+  assert.deepEqual(
+    Array.from(vm.runInContext("state.entries.map((entry) => entry.id)", app.context)),
+    ["account-today", "guest-today"],
+  );
+  assert.equal(vm.runInContext("localPastEntries[0].id", app.context), "guest-history");
+  assert.equal(app.writes.length, 1);
+});
+
 test("allergy selections are synced in the profile and refreshed from another device", async () => {
   let remote = { revision: "first", entries: [], goals: {}, profile: { allergies: ["milk"] } };
   const app = createAccountApp({ get: async () => remote });
@@ -193,7 +230,7 @@ test("device backup exports local logs and goals without account tokens", () => 
   assert.match(link.download, /^macrotracker-device-data-/);
 });
 
-test("keeps unsynced local edits and pauses when the remote revision changed", async () => {
+test("unsynced local edits merge with a changed remote revision instead of pausing", async () => {
   const today = new Date();
   const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
   const app = createAccountApp({
@@ -202,10 +239,42 @@ test("keeps unsynced local edits and pauses when the remote revision changed", a
     remote: { revision: "new", entries: [{ id: "remote", date }], goals: {}, profile: null },
   });
   const synced = await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context);
-  assert.equal(synced, false);
-  assert.equal(vm.runInContext("state.entries[0].id", app.context), "local");
-  assert.equal(app.writes.length, 0);
-  assert.match(app.elements.get("account-message").textContent, /not overwritten/);
+  assert.equal(synced, true);
+  assert.deepEqual(Array.from(vm.runInContext("state.entries.map((e) => e.id).sort()", app.context)), ["local", "remote"]);
+  assert.equal(app.writes.length, 1);
+  assert.equal(app.writes[0][1], "new");
+});
+
+test("a sync conflict is merged with the other device's changes and retried", async () => {
+  let remote = { revision: "first", entries: [], goals: { calories: 2000 }, profile: null };
+  const app = createAccountApp({
+    get: async () => remote,
+    save: async (data, expected) => {
+      if (expected !== remote.revision) throw new Error("Sync conflict: account data changed on another device.");
+      remote = { ...data };
+    },
+  });
+  await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context);
+  remote = { revision: "other", entries: [{ id: "phone", date: app.date }], goals: { calories: 1500 }, profile: null };
+  vm.runInContext('addEntry({ name: "Pc", calories: 1, protein: 1, carbs: 1, fat: 1 }, 100); clearTimeout(cloudSyncTimer)', app.context);
+  await vm.runInContext("queueAccountSync()", app.context);
+  assert.equal(vm.runInContext("state.entries.length", app.context), 2);
+  assert.equal(vm.runInContext("state.goals.calories", app.context), 1500);
+  assert.equal(remote.entries.length, 2);
+  assert.equal(remote.goals.calories, 1500);
+});
+
+test("a paused or failed sync recovers on the next background refresh", async () => {
+  let fail = true;
+  let remote = { revision: "first", entries: [{ id: "phone", date: new Date().toISOString().slice(0, 10) }], goals: {}, profile: null };
+  const app = createAccountApp({ get: async () => { if (fail) throw new Error("offline"); return remote; } });
+  await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context);
+  assert.equal(vm.runInContext("cloudSyncReady", app.context), false);
+  fail = false;
+  await vm.runInContext("refreshAccountInBackground(); accountReactivating && 0", app.context);
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(vm.runInContext("cloudSyncReady", app.context), true);
 });
 
 test("keeps unsynced previous-day entries when reconnecting", async () => {

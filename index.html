@@ -7,15 +7,15 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261217-4">
-    <script src="supabase-config.js?v=20261217-4" defer></script>
-    <script src="username-utils.js?v=20261217-4" defer></script>
-    <script src="supabase-client.js?v=20261217-4" defer></script>
-    <script src="goal-targets.js?v=20261217-4" defer></script>
-    <script src="protein-quality.js?v=20261217-4" defer></script>
-    <script src="food-data-central.js?v=20261217-4" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261217-4" defer></script>
-    <script src="app.js?v=20261217-4" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261217-15">
+    <script src="supabase-config.js?v=20261217-15" defer></script>
+    <script src="username-utils.js?v=20261217-15" defer></script>
+    <script src="supabase-client.js?v=20261217-15" defer></script>
+    <script src="goal-targets.js?v=20261217-15" defer></script>
+    <script src="protein-quality.js?v=20261217-15" defer></script>
+    <script src="food-data-central.js?v=20261217-15" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261217-15" defer></script>
+    <script src="app.js?v=20261217-15" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -62,9 +62,10 @@
               <div class="calorie-goal"><span>DAILY GOAL</span><strong id="calories-goal">2,000</strong></div>
             </div>
             <div class="progress-track calorie-track" role="progressbar" id="calories-progress" aria-label="Calories consumed" aria-valuemin="0" aria-valuemax="2000" aria-valuenow="0">
-              <span id="calories-bar"></span>
+              <span id="calories-bar"></span><span class="pace-marker" id="calories-pace-marker" aria-hidden="true"></span>
             </div>
             <p class="remaining-line"><strong id="calories-remaining">2,000</strong> kcal left for today</p>
+            <p class="pace-note" id="calories-pace"></p>
           </article>
 
           <article class="card macros-card">
@@ -78,19 +79,22 @@
             <div class="macro-list">
               <div class="macro-row">
                 <div class="macro-label"><span class="macro-dot protein-dot"></span><span>Protein</span><strong><span id="protein-total">0</span><small>g</small></strong></div>
-                <div class="progress-track protein-progress" role="progressbar" id="protein-progress" aria-label="Protein consumed" aria-valuemin="0" aria-valuemax="150" aria-valuenow="0"><span id="protein-bar"></span><span id="protein-low-quality-bar"></span></div>
+                <div class="progress-track protein-progress" role="progressbar" id="protein-progress" aria-label="Protein consumed" aria-valuemin="0" aria-valuemax="150" aria-valuenow="0"><span id="protein-bar"></span><span id="protein-low-quality-bar"></span><span class="pace-marker" id="protein-pace-marker" aria-hidden="true"></span></div>
                 <div class="macro-foot"><span>0 g</span><span><b id="protein-goal">150</b> g goal</span></div>
+                <p class="pace-note" id="protein-pace"></p>
                 <p class="protein-quality-note"><span class="quality-legend" aria-hidden="true"></span><span id="protein-quality-summary">Yellow estimates lower-quality protein</span></p>
               </div>
               <div class="macro-row">
                 <div class="macro-label"><span class="macro-dot carbs-dot"></span><span>Carbs</span><strong><span id="carbs-total">0</span><small>g</small></strong></div>
-                <div class="progress-track" role="progressbar" id="carbs-progress" aria-label="Carbohydrates consumed" aria-valuemin="0" aria-valuemax="220" aria-valuenow="0"><span id="carbs-bar"></span></div>
+                <div class="progress-track" role="progressbar" id="carbs-progress" aria-label="Carbohydrates consumed" aria-valuemin="0" aria-valuemax="220" aria-valuenow="0"><span id="carbs-bar"></span><span class="pace-marker" id="carbs-pace-marker" aria-hidden="true"></span></div>
                 <div class="macro-foot"><span>0 g</span><span><b id="carbs-goal">220</b> g goal</span></div>
+                <p class="pace-note" id="carbs-pace"></p>
               </div>
               <div class="macro-row">
                 <div class="macro-label"><span class="macro-dot fat-dot"></span><span>Fat</span><strong><span id="fat-total">0</span><small>g</small></strong></div>
-                <div class="progress-track" role="progressbar" id="fat-progress" aria-label="Fat consumed" aria-valuemin="0" aria-valuemax="65" aria-valuenow="0"><span id="fat-bar"></span></div>
+                <div class="progress-track" role="progressbar" id="fat-progress" aria-label="Fat consumed" aria-valuemin="0" aria-valuemax="65" aria-valuenow="0"><span id="fat-bar"></span><span class="pace-marker" id="fat-pace-marker" aria-hidden="true"></span></div>
                 <div class="macro-foot"><span>0 g</span><span><b id="fat-goal">65</b> g goal</span></div>
+                <p class="pace-note" id="fat-pace"></p>
               </div>
             </div>
           </article>
@@ -102,7 +106,7 @@
             <div>
               <p class="eyebrow">YOUR PROGRESS</p>
               <h2>Nutrition analytics</h2>
-              <p class="analytics-note" id="analytics-note">Week: last 7 completed days, or today if it's the only logged day; Month: last 30 days; Lifetime: monthly averages. Compared with current goals using logged days only.</p>
+              <p class="analytics-note" id="analytics-note">Week: last 7 days including today; Month: last 30 days; Lifetime: monthly averages. Today's chart line and average comparisons use your expected progress by now.</p>
             </div>
           </div>
           <div class="analytics-controls">
@@ -111,15 +115,19 @@
               <button class="range-tab" type="button" role="tab" aria-selected="false" data-analytics-range="month">Month</button>
               <button class="range-tab" type="button" role="tab" aria-selected="false" data-analytics-range="lifetime">Lifetime</button>
             </div>
-            <label class="metric-select-label" for="analytics-metric">Show
-              <select id="analytics-metric">
-                <option value="all">All nutrients</option>
-                <option value="calories">Calories</option>
-                <option value="protein">Protein</option>
-                <option value="carbs">Carbohydrates</option>
-                <option value="fat">Fat</option>
-              </select>
-            </label>
+            <div class="metric-select-label"><span id="analytics-metric-label">Show</span>
+              <details class="metric-menu" id="analytics-metric">
+                <summary aria-labelledby="analytics-metric-label analytics-metric-selected"><span id="analytics-metric-selected">All nutrients</span></summary>
+                <fieldset class="metric-options">
+                  <legend class="sr-only">Show nutrient</legend>
+                  <label><input type="radio" name="analytics-metric" value="all" checked><span>All nutrients</span></label>
+                  <label><input type="radio" name="analytics-metric" value="calories"><span>Calories</span></label>
+                  <label><input type="radio" name="analytics-metric" value="protein"><span>Protein</span></label>
+                  <label><input type="radio" name="analytics-metric" value="carbs"><span>Carbohydrates</span></label>
+                  <label><input type="radio" name="analytics-metric" value="fat"><span>Fat</span></label>
+                </fieldset>
+              </details>
+            </div>
           </div>
           <div class="analytics-share">
             <button class="button button-secondary" id="copy-analytics-summary" type="button">Copy summary for ChatGPT</button>
@@ -130,7 +138,7 @@
           <div class="card chart-card">
             <div class="chart-heading">
               <h3 id="analytics-chart-title">Daily nutrition</h3>
-              <span class="chart-goal-key"><span aria-hidden="true"></span>Daily goal</span>
+              <span class="chart-goal-key"><span aria-hidden="true"></span>Goal (today: by now)</span>
             </div>
             <div class="chart-legend" aria-label="Chart colors"><span class="legend-calories">Calories</span><span class="legend-protein">Protein</span><span class="legend-carbs">Carbs</span><span class="legend-fat">Fat</span></div>
             <div class="chart-scroll">
@@ -139,6 +147,7 @@
           </div>
           <div class="analytics-summary" id="analytics-summary" aria-live="polite"></div>
           <div class="analytics-quality card" id="analytics-quality"></div>
+          <div class="analytics-advice card" id="analytics-advice" aria-live="polite"></div>
         </section>
 
         <section class="log-section" role="tabpanel" aria-labelledby="main-tab-today" data-main-panel="today">

@@ -4,6 +4,7 @@ const STORAGE_KEY = "macromate.v1";
 const GUEST_STORAGE_KEY = "macromate.v1.guest";
 const ACCOUNT_STORAGE_PREFIX = "macromate.v1.account.";
 const THEME_STORAGE_KEY = "macromate.theme";
+const SUPABASE_SESSION_STORAGE_KEY = "macromate.supabase.session";
 const DEFAULT_GOALS = { calories: 2000, protein: 150, carbs: 220, fat: 65 };
 const MACROS = ["protein", "carbs", "fat"];
 const KNOWN_DRINK_VOLUMES_ML = { "7350160440035": 330 };
@@ -199,6 +200,7 @@ async function refreshAccountNow() {
   cloudPastEntries = (remoteData.entries || []).filter((entry) => entry.date !== state.date);
   localPastEntries = cloudPastEntries;
   syncInfo.revision = remoteData.revision;
+  syncInfo.base = goalsProfileSnapshot();
   persistActiveState();
   persistSyncInfo();
   render();
@@ -206,30 +208,77 @@ async function refreshAccountNow() {
   byId("sync-status").textContent = "Your data syncs to your account.";
 }
 
+let accountReactivating = false;
+
 function refreshAccountInBackground() {
-  if (!currentUser || !cloudSyncReady || syncInfo?.dirty) return;
-  queueAccountRefresh().catch((error) => {
+  if (!currentUser) return;
+  let task;
+  if (!cloudSyncReady) {
+    // Sync was paused or failed earlier; retry so devices don't stay out of sync.
+    if (accountReactivating || !byId("settings-modal").hidden) return;
+    accountReactivating = true;
+    task = activateAccount(currentUser, { bootstrap: true }).finally(() => { accountReactivating = false; });
+  } else if (syncInfo?.dirty) {
+    task = queueAccountSync();
+  } else {
+    task = queueAccountRefresh();
+  }
+  task.catch((error) => {
     console.error("Could not refresh MacroTracker account data:", error);
     byId("sync-status").textContent = "Couldn't refresh account data. Your device data is safe; check your connection.";
   });
 }
 
-async function syncAccountNow() {
+function goalsProfileSnapshot() {
+  return JSON.stringify({ goals: state.goals, profile: state.profile });
+}
+
+// Combines account data saved by another device with local unsynced edits.
+// Food entries are merged by id; goals and profile follow the remote copy
+// unless they were changed locally since the last sync.
+function mergeRemoteData(remoteData) {
+  const remoteEntries = remoteData.entries || [];
+  if (syncInfo.base && syncInfo.base === goalsProfileSnapshot()) {
+    state.goals = { ...DEFAULT_GOALS, ...(remoteData.goals || {}) };
+    state.profile = remoteData.profile || null;
+  }
+  state.entries = mergeEntries(remoteEntries.filter((entry) => entry.date === state.date), state.entries);
+  cloudPastEntries = mergeEntries(remoteEntries.filter((entry) => entry.date !== state.date), cloudPastEntries);
+  localPastEntries = cloudPastEntries;
+  syncInfo.revision = remoteData.revision || null;
+}
+
+async function syncAccountNow(retryOnConflict = true) {
   refreshDate();
   if (!currentUser || !cloudSyncReady || !syncInfo?.dirty) return;
   const userId = currentUser.id;
   const snapshot = JSON.stringify(state);
+  const baseSnapshot = goalsProfileSnapshot();
   const revision = crypto.randomUUID();
-  await window.MacroMateSupabase.saveUserData({
-    user_id: userId,
-    goals: state.goals,
-    entries: [...cloudPastEntries, ...state.entries],
-    profile: state.profile,
-    revision,
-    updated_at: new Date().toISOString(),
-  }, syncInfo.revision);
+  try {
+    await window.MacroMateSupabase.saveUserData({
+      user_id: userId,
+      goals: state.goals,
+      entries: [...cloudPastEntries, ...state.entries],
+      profile: state.profile,
+      revision,
+      updated_at: new Date().toISOString(),
+    }, syncInfo.revision);
+  } catch (error) {
+    if (!retryOnConflict || !error.message.startsWith("Sync conflict:")) throw error;
+    const remoteData = await window.MacroMateSupabase.getUserData(userId);
+    if (currentUser?.id !== userId) return;
+    if (remoteData) mergeRemoteData(remoteData);
+    else syncInfo.revision = null;
+    persistActiveState();
+    persistSyncInfo();
+    render();
+    if (byId("settings-modal").hidden) renderGoalSetupForm();
+    return syncAccountNow(false);
+  }
   if (currentUser?.id === userId) {
     syncInfo.revision = revision;
+    syncInfo.base = baseSnapshot;
     syncInfo.importedGuestIds = [...new Set([...syncInfo.importedGuestIds, ...syncInfo.pendingGuestIds])];
     syncInfo.pendingGuestIds = [];
     syncInfo.dirty = JSON.stringify(state) !== snapshot;
@@ -245,11 +294,12 @@ function persistSyncInfo() {
 
 function loadSyncInfo() {
   const raw = localStorage.getItem(`${activeStorageKey}.sync`);
-  if (!raw) return { revision: null, dirty: false, importedGuestIds: [], pendingGuestIds: [] };
+  if (!raw) return { revision: null, dirty: false, base: null, importedGuestIds: [], pendingGuestIds: [] };
   const info = JSON.parse(raw);
   return {
     revision: typeof info.revision === "string" ? info.revision : null,
     dirty: info.dirty === true,
+    base: typeof info.base === "string" ? info.base : null,
     importedGuestIds: Array.isArray(info.importedGuestIds) ? info.importedGuestIds : [],
     pendingGuestIds: Array.isArray(info.pendingGuestIds) ? info.pendingGuestIds : [],
   };
@@ -274,6 +324,16 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
   if (!bootstrap && !currentUser && guestData) {
     localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(guestData));
     localStorage.setItem(STORAGE_KEY, JSON.stringify(guestData));
+  }
+  if (!user.created_at && typeof window.MacroMateSupabase.getCurrentUser === "function") {
+    // Charts start on the account creation day, so every device needs the same value.
+    try {
+      const full = (await window.MacroMateSupabase.getCurrentUser())?.user;
+      if (full?.id === user.id) user = { ...user, ...full };
+    } catch (error) {
+      console.warn("Could not load the account creation date:", error);
+    }
+    if (activation !== activationGeneration) return false;
   }
   currentUser = user;
   activeStorageKey = `${ACCOUNT_STORAGE_PREFIX}${user.id}`;
@@ -314,18 +374,28 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
   }
 
   if (activation !== activationGeneration) return false;
-  if (editCount !== activationEditCount || (syncInfo.dirty && syncInfo.revision !== (remoteData?.revision || null))) {
+  if (editCount !== activationEditCount) {
     if (editCount === activationEditCount && accountCacheExists) applyState(accountCache);
     render();
     setAccountMessage("Account data changed on another device. Your local changes are saved here and have not overwritten it.", true);
     byId("sync-status").textContent = "Sync paused to protect your local changes.";
     return false;
   }
+  const diverged = Boolean(remoteData) && syncInfo.dirty && syncInfo.revision !== remoteData.revision;
   const remotePastEntries = (remoteData?.entries || []).filter((entry) => entry.date !== state.date);
   cloudPastEntries = syncInfo.dirty ? mergeEntries(remotePastEntries, localPastEntries) : remotePastEntries;
   cloudPastEntries = mergeEntries(cloudPastEntries, guestEntries.filter((entry) => entry.date !== state.date));
   localPastEntries = cloudPastEntries;
-  if ((syncInfo.dirty || !remoteData) && accountCacheExists) {
+  if (!bootstrap && guestData) {
+    const remoteGoals = remoteData?.goals && Object.keys(remoteData.goals).length > 0
+      ? remoteData.goals
+      : guestData.goals;
+    applyState({
+      goals: remoteGoals || (accountCacheExists ? accountCache.goals : DEFAULT_GOALS),
+      entries: remoteData?.entries || [],
+      profile: remoteData?.profile || (accountCacheExists ? accountCache.profile : guestData.profile) || null,
+    });
+  } else if ((syncInfo.dirty || !remoteData) && accountCacheExists) {
     applyState(accountCache);
   } else {
     applyState({
@@ -333,8 +403,10 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
       entries: remoteData?.entries || [],
       profile: remoteData?.profile || (accountCacheExists ? accountCache.profile : guestData?.profile) || null,
     });
+    if (remoteData && !guestData) syncInfo.base = goalsProfileSnapshot();
   }
   state.entries = mergeEntries(state.entries, guestEntries.filter((entry) => entry.date === state.date));
+  if (diverged) mergeRemoteData(remoteData);
   syncInfo.revision = remoteData?.revision || null;
   syncInfo.pendingGuestIds.push(...guestEntries.map((entry) => entry.id));
   syncInfo.dirty = syncInfo.dirty || !remoteData || guestEntries.length > 0;
@@ -573,14 +645,7 @@ function renderAnalytics() {
   const accountStart = createdAt && !Number.isNaN(createdAt.getTime()) && createdAt <= new Date()
     ? createdAt : earliest;
   const firstDay = new Date(accountStart.getFullYear(), accountStart.getMonth(), accountStart.getDate());
-  const completedWeekStart = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 7);
-  const hasCompletedWeekLog = entries.some((entry) => {
-    const date = dateFromKey(entry.date);
-    return date && date >= firstDay && date >= completedWeekStart && entry.date < todayKey;
-  });
-  const end = analyticsRange === "week" && hasCompletedWeekLog
-    ? new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
-    : today;
+  const end = today;
   const daysBack = analyticsRange === "week" ? 6 : 29;
   const rollingStart = new Date(end.getFullYear(), end.getMonth(), end.getDate() - daysBack);
   const start = analyticsRange === "lifetime"
@@ -602,12 +667,17 @@ function renderAnalytics() {
   if (!fallback.hidden) fallback.value = analyticsSummaryText;
   const metrics = analyticsMetric === "all" ? Object.keys(ANALYTICS_METRICS) : [analyticsMetric];
   const goals = Object.fromEntries(metrics.map((key) => [key, Number(state.goals[key]) || DEFAULT_GOALS[key]]));
-  byId("analytics-summary").innerHTML = metrics.map((key) => {
+  const includesToday = loggedDays.some(([date]) => date === todayKey);
+  const averageGoalFraction = loggedDays.length
+    ? (loggedDays.length - (includesToday ? 1 - dayProgress() : 0)) / loggedDays.length : 0;
+  const summaryHtml = metrics.map((key) => {
     const average = loggedDays.length ? loggedDays.reduce((sum, [, totals]) => sum + totals[key], 0) / loggedDays.length : 0;
-    const delta = loggedDays.length ? Math.round((average / goals[key] - 1) * 100) : null;
-    const deltaLabel = delta === null ? "No logs yet" : delta === 0 ? "At goal" : `${delta > 0 ? "+" : ""}${delta}% ${delta > 0 ? "over" : "under"} goal`;
+    const delta = averageGoalFraction > 0 ? Math.round((average / (goals[key] * averageGoalFraction) - 1) * 100) : null;
+    const targetLabel = includesToday ? "expected pace" : "goal";
+    const deltaLabel = !loggedDays.length ? "No logs yet" : delta === null ? "Today's expected goal starts at 07:00" : delta === 0 ? `At ${targetLabel}` : `${delta > 0 ? "+" : ""}${delta}% ${delta > 0 ? "over" : "under"} ${targetLabel}`;
     return `<article class="analytics-stat"><span>${ANALYTICS_METRICS[key].label} average per logged day</span><strong>${loggedDays.length ? `${fmt(average)} ${ANALYTICS_METRICS[key].unit}` : "—"}</strong><span>${deltaLabel}</span></article>`;
   }).join("") + `<article class="analytics-stat"><span>Days with food logged</span><strong>${loggedDays.length}</strong></article>`;
+  if (byId("analytics-summary").innerHTML !== summaryHtml) byId("analytics-summary").innerHTML = summaryHtml;
 
   let chartRecords;
   let chartTitle;
@@ -638,11 +708,13 @@ function renderAnalytics() {
       const key = keyFromDate(date);
       const totals = totalsByDate.get(key);
       chartRecords.push({
-        label: analyticsRange === "week"
+        label: key === todayKey ? "Today" : analyticsRange === "week"
           ? dateLabel(date, { weekday: "short" })
           : dateLabel(date, { day: "numeric" }),
         percents: totals ? Object.fromEntries(metrics.map((metric) => [metric, totals[metric] / goals[metric] * 100])) : null,
         detail: dateLabel(date, { month: "short", day: "numeric" }),
+        goalPercent: key === todayKey ? dayProgress() * 100 : 100,
+        isToday: key === todayKey,
       });
     }
     chartTitle = `Daily ${analyticsMetric === "all" ? "nutrition" : ANALYTICS_METRICS[analyticsMetric].label.toLowerCase()}`;
@@ -652,15 +724,17 @@ function renderAnalytics() {
   const chart = byId("analytics-chart");
   {
     const maximum = Math.max(120, Math.ceil(Math.max(0, ...chartRecords.flatMap((record) => Object.values(record.percents || {}))) / 20) * 20);
-    const goalPosition = Math.min(100, (100 / maximum) * 100);
     chart.innerHTML = chartRecords.map((record) => {
       const detail = record.percents ? metrics.map((key) => `${ANALYTICS_METRICS[key].label}: ${Math.round(record.percents[key])}%`).join(", ") : "no log";
+      const goalPercent = record.goalPercent ?? 100;
+      const goalPosition = Math.min(100, (goalPercent / maximum) * 100);
+      const goalLabel = record.isToday ? `expected by now: ${Math.round(goalPercent)}% of daily goal` : "daily goal: 100%";
       const bars = metrics.map((key) => {
         const percent = record.percents?.[key];
         const height = percent === undefined ? 0 : Math.min(100, percent / maximum * 100);
         return `<span class="chart-bar chart-bar-${key}" style="height:${height}%" title="${ANALYTICS_METRICS[key].label}: ${percent === undefined ? "no log" : `${Math.round(percent)}% of goal`}"></span>`;
       }).join("");
-      return `<div class="chart-column" title="${record.detail}: ${detail}">
+      return `<div class="chart-column" title="${record.detail}: ${detail}; ${goalLabel}">
         <span class="chart-value">${record.percents ? (metrics.length === 1 ? `${Math.round(record.percents[metrics[0]])}%` : "") : "—"}</span>
         <div class="chart-plot"><span class="chart-goal-line" style="bottom:${goalPosition}%"></span><span class="chart-bars">${bars}</span></div>
         <span class="chart-label">${record.label}</span>
@@ -670,9 +744,10 @@ function renderAnalytics() {
       const description = record.percents
         ? metrics.map((key) => `${ANALYTICS_METRICS[key].label} ${Math.round(record.percents[key])}%`).join(", ")
         : "no log";
-      return `${record.label}: ${description}`;
+      const goal = record.isToday ? `, expected by now ${Math.round(record.goalPercent)}% of daily goal` : "";
+      return `${record.label}: ${description}${goal}`;
     }).join("; ");
-    chart.setAttribute("aria-label", `${chartTitle}, percentages of current daily goal. ${accessibleRecords}`);
+    chart.setAttribute("aria-label", `${chartTitle}, percentages of current daily goal. Today's goal line shows expected progress by now. ${accessibleRecords}`);
   }
 
   const periodEntries = entries.filter((entry) => {
@@ -714,8 +789,74 @@ async function copyAnalyticsSummary() {
   }
 }
 
+const PACE_START_HOUR = 7;
+const PACE_END_HOUR = 22;
+
+function dayProgress(now = new Date()) {
+  const hour = now.getHours() + now.getMinutes() / 60;
+  return Math.min(1, Math.max(0, (hour - PACE_START_HOUR) / (PACE_END_HOUR - PACE_START_HOUR)));
+}
+
+function paceText(total, goal, unit) {
+  const expected = goal * dayProgress();
+  const diff = Math.round(total - expected);
+  if (dayProgress() >= 1) return total >= goal * 0.95 ? "Goal reached for the day" : `${fmt(goal - total)} ${unit} short of goal`;
+  if (Math.abs(diff) <= goal * 0.08) return `On pace (about ${fmt(expected)} ${unit} expected by now)`;
+  return diff > 0
+    ? `Ahead of pace by ${fmt(diff)} ${unit} (${fmt(expected)} expected by now)`
+    : `Behind pace by ${fmt(-diff)} ${unit} (${fmt(expected)} expected by now)`;
+}
+
+function renderPace(totals) {
+  const units = { calories: "kcal", protein: "g", carbs: "g", fat: "g" };
+  const progress = dayProgress();
+  for (const key of Object.keys(units)) {
+    const goal = Number(state.goals[key]) || DEFAULT_GOALS[key];
+    const el = byId(`${key}-pace`);
+    if (el) el.textContent = paceText(totals[key], goal, units[key]);
+    const marker = byId(`${key}-pace-marker`);
+    if (marker) {
+      marker.style.left = `${progress * 100}%`;
+      marker.title = `${fmt(goal * progress)} ${units[key]} expected by now`;
+    }
+  }
+}
+
+function renderAdvice() {
+  const progress = dayProgress();
+  const metrics = Object.keys(ANALYTICS_METRICS);
+  const totals = Object.fromEntries(metrics.map((key) => [key, state.entries.reduce((sum, entry) => sum + (Number(entry[key]) || 0), 0)]));
+  const behind = metrics.filter((key) => {
+    const goal = Number(state.goals[key]) || DEFAULT_GOALS[key];
+    return goal * progress - totals[key] > goal * 0.08;
+  });
+  const calorieGoal = Number(state.goals.calories) || DEFAULT_GOALS.calories;
+  let headline = "On track";
+  let emoji = "✅";
+  let text = "Your logged nutrients are on pace for today.";
+  if (!state.entries.length) {
+    headline = "No food logged";
+    emoji = "📝";
+    text = "Nothing logged yet today. Add a meal to get advice.";
+  } else if (behind.length) {
+    headline = behind.includes("calories") ? "Starvmaxing" : "Behind pace";
+    emoji = "🥗";
+    text = `${behind.map((key) => {
+      const goal = Number(state.goals[key]) || DEFAULT_GOALS[key];
+      return `${ANALYTICS_METRICS[key].label}: ${fmt(goal * progress - totals[key])} ${ANALYTICS_METRICS[key].unit} behind`;
+    }).join("; ")}. You can catch up throughout the day.`;
+  } else if (totals.calories > calorieGoal * 1.1) {
+    headline = "Fatmaxing";
+    emoji = "🍔📈";
+    text = `Calories are ${fmt(totals.calories - calorieGoal)} kcal above today's goal.`;
+  }
+  const adviceHtml = `<strong>${emoji} ${headline}</strong><span>${text}</span>`;
+  if (byId("analytics-advice").innerHTML !== adviceHtml) byId("analytics-advice").innerHTML = adviceHtml;
+}
+
 function render() {
   refreshAgeAdjustedGoals();
+  renderAdvice();
   const date = new Date(`${state.date}T12:00:00`);
   byId("today-label").textContent = `Today, ${dateLabel(date, { month: "short", day: "numeric" })}`;
   byId("date-full").textContent = dateLabel(date, { weekday: "short", month: "short", day: "numeric" });
@@ -733,6 +874,8 @@ function render() {
     });
     return sum + (estimate.quality === "low" ? Number(entry.protein) || 0 : 0);
   }, 0);
+
+  renderPace(totals);
 
   for (const key of ["calories", ...MACROS]) {
     const goal = Number(state.goals[key]) || DEFAULT_GOALS[key];
@@ -778,10 +921,9 @@ function render() {
     if (selections.length) {
       if (assessment.declared.length) badge += '<span class="allergen-badge allergen-badge-declared" title="Declared allergen match. Check the package.">Allergic</span>';
       if (assessment.possible.length) badge += '<span class="allergen-badge allergen-badge-possible" title="Possible ingredient or trace match. Check the package.">Possible allergen</span>';
-      if (!badge) badge = '<span class="allergen-badge allergen-badge-unknown" title="Allergen safety is unknown. Check the package.">Safety unknown</span>';
     }
     row.innerHTML = `
-      <div class="food-name"><strong></strong><span>${fmt(entry.amount)} ${unit}${entry.brand ? ` · ${escapeHtml(entry.brand)}` : ""}${quality.quality === "low" ? ' · <em class="quality-warning">lower-quality estimate</em>' : ""}</span>${badge}</div>
+      <div class="food-name"><strong></strong><span>${fmt(entry.amount)} ${unit}${entry.brand ? ` · ${escapeHtml(entry.brand)}` : ""}${quality.quality === "low" ? ' · <em class="quality-warning">lower-quality estimate</em>' : quality.quality === "unknown" && Number(entry.protein) > 0 ? ' · <em class="quality-unknown" title="Edit this food to mark its protein quality">protein quality unverified</em>' : ""}</span>${badge}</div>
       <div class="food-stat"><strong>${fmt(entry.calories)}</strong><span>kcal</span></div>
       <div class="food-stat"><strong>${fmt(entry.protein)} g</strong><span>protein</span></div>
       <div class="food-stat"><strong>${fmt(entry.carbs)} g</strong><span>carbs</span></div>
@@ -961,7 +1103,11 @@ function productFromOpenFoodFacts(data, barcode) {
   return {
     name: productName,
     brand: product.brands ? product.brands.split(",")[0].trim() : "",
-    ingredients: product.ingredients_text || product.ingredients_text_en || "",
+    ingredients: [
+      product.ingredients_text || product.ingredients_text_en
+        || Object.entries(product).find(([key, value]) => key.startsWith("ingredients_text_") && value)?.[1] || "",
+      Array.isArray(product.ingredients_tags) ? product.ingredients_tags.map((tag) => String(tag).replace(/^[a-z]{2}:/, "").replace(/-/g, " ")).join(", ") : "",
+    ].filter(Boolean).join(". "),
     allergenTags: product.allergens_tags,
     traceTags: product.traces_tags,
     barcode,
@@ -978,7 +1124,7 @@ function productFromOpenFoodFacts(data, barcode) {
 }
 
 async function lookupOpenFoodFacts(barcode) {
-  const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=code,product_name,product_name_en,abbreviated_product_name,brands,ingredients_text,ingredients_text_en,allergens_tags,traces_tags,nutriments,nutrition_data_per,quantity,product_quantity,product_quantity_unit,serving_size,image_front_small_url,image_url`);
+  const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(barcode)}.json?fields=code,product_name,product_name_en,abbreviated_product_name,brands,ingredients_text,ingredients_text_en,ingredients_text_sv,ingredients_text_de,ingredients_text_fr,ingredients_text_es,ingredients_text_it,ingredients_text_nl,ingredients_text_da,ingredients_text_fi,ingredients_text_nb,ingredients_tags,allergens_tags,traces_tags,nutriments,nutrition_data_per,quantity,product_quantity,product_quantity_unit,serving_size,image_front_small_url,image_url`);
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Open Food Facts returned ${response.status}.`);
   const data = await response.json();
@@ -1028,33 +1174,37 @@ function renderLookupProduct(product) {
   }
   const estimate = window.MacroTrackerProteinQuality.estimateProteinQuality(product);
   const quality = document.createElement("span");
-  quality.textContent = `Protein estimate: ${estimate.reason}`;
+  quality.textContent = `${estimate.quality === "low" ? "⚠️ Lower-quality protein" : estimate.quality === "complete" ? "✅ Good protein source" : "❔ Protein quality unknown"}: ${estimate.reason}`;
+  if (estimate.quality === "low") quality.className = "quality-warning";
   info.append(quality);
   title.append(info);
   result.append(title);
   const selections = Array.isArray(state.profile?.allergies) ? state.profile.allergies : [];
   if (selections.length) {
     const assessment = assessAllergens(product, selections);
-    const warning = document.createElement("div");
-    warning.className = "allergy-warning";
-    warning.setAttribute("role", "alert");
-    const heading = document.createElement("strong");
-    heading.textContent = "Allergy warning";
-    warning.append(heading);
-    if (assessment.declared.length) {
-      const line = document.createElement("p");
-      line.textContent = `Declared allergens: ${assessment.declared.join(", ")}.`;
-      warning.append(line);
-    }
-    if (assessment.possible.length) {
-      const line = document.createElement("p");
-      line.textContent = `Possible ingredient or trace match: ${assessment.possible.join(", ")}.`;
-      warning.append(line);
+    if (assessment.declared.length || assessment.possible.length) {
+      const warning = document.createElement("div");
+      warning.className = "allergy-warning";
+      warning.setAttribute("role", "alert");
+      const heading = document.createElement("strong");
+      heading.textContent = "Allergy warning";
+      warning.append(heading);
+      if (assessment.declared.length) {
+        const line = document.createElement("p");
+        line.textContent = `Declared allergens: ${assessment.declared.join(", ")}.`;
+        warning.append(line);
+      }
+      if (assessment.possible.length) {
+        const line = document.createElement("p");
+        line.textContent = `Possible ingredient or trace match: ${assessment.possible.join(", ")}.`;
+        warning.append(line);
+      }
+      result.append(warning);
     }
     const note = document.createElement("p");
-    note.textContent = "Safety is unknown: product data can be incomplete or outdated. Always check the package and consult a health professional if unsure.";
-    warning.append(note);
-    result.append(warning);
+    note.className = "form-note lookup-allergen-note";
+    note.textContent = "Product data can be incomplete or outdated. Always check the package for allergens.";
+    result.append(note);
   }
   const facts = document.createElement("div");
   facts.className = "lookup-macros";
@@ -1744,25 +1894,75 @@ document.querySelectorAll("[data-analytics-range]").forEach((tab) => {
 });
 
 byId("analytics-metric").addEventListener("change", (event) => {
-  analyticsMetric = event.currentTarget.value;
+  analyticsMetric = event.target.value;
+  byId("analytics-metric-selected").textContent = event.target.nextElementSibling.textContent;
   renderAnalytics();
 });
 
 byId("copy-analytics-summary").addEventListener("click", copyAnalyticsSummary);
+byId("analytics-metric").addEventListener("keydown", (event) => {
+  if ((event.key === "Escape" || (event.key === "Enter" && event.target.matches('input[type="radio"]'))) && event.currentTarget.open) {
+    event.preventDefault();
+    event.currentTarget.open = false;
+    event.currentTarget.querySelector("summary").focus();
+  }
+});
+byId("analytics-metric").addEventListener("click", (event) => {
+  if (event.target.matches('input[type="radio"]') && event.detail > 0) {
+    event.currentTarget.open = false;
+    event.currentTarget.querySelector("summary").focus();
+  }
+});
+document.addEventListener("click", (event) => {
+  const menu = byId("analytics-metric");
+  if (menu.open && !menu.contains(event.target)) menu.open = false;
+});
+
+function refreshTimePace() {
+  const totals = Object.fromEntries(["calories", ...MACROS].map((key) =>
+    [key, state.entries.reduce((sum, entry) => sum + (Number(entry[key]) || 0), 0)]));
+  renderPace(totals);
+  renderAdvice();
+  if (!byId("analytics-panel").hidden) renderAnalytics();
+}
 
 window.addEventListener("focus", () => {
   refreshDate();
+  refreshTimePace();
   refreshAccountInBackground();
 });
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
     refreshDate();
+    refreshTimePace();
+    refreshAccountInBackground();
+  }
+});
+window.addEventListener("storage", (event) => {
+  if (event.key === SUPABASE_SESSION_STORAGE_KEY && event.newValue && !currentUser) {
+    window.MacroMateSupabase.getCurrentUser()
+      .then((session) => {
+        if (!session?.user) return;
+        return activateAccount(session.user, { guestData: JSON.parse(serializedState()) });
+      })
+      .catch((error) => {
+        console.error("Could not activate the account signed in from another tab:", error);
+      });
+    return;
+  }
+  if (currentUser && cloudSyncReady && (
+    event.key === activeStorageKey
+    || event.key === `${activeStorageKey}.sync`
+  )) {
     refreshAccountInBackground();
   }
 });
 setInterval(() => {
   refreshDate();
-  if (!document.hidden) refreshAccountInBackground();
+  if (!document.hidden) {
+    refreshTimePace();
+    refreshAccountInBackground();
+  }
 }, 15_000);
 
 initializeTheme();
