@@ -7,7 +7,6 @@ const THEME_STORAGE_KEY = "macromate.theme";
 const SUPABASE_SESSION_STORAGE_KEY = "macromate.supabase.session";
 const DEFAULT_GOALS = { calories: 2000, protein: 150, carbs: 220, fat: 65 };
 const MACROS = ["protein", "carbs", "fat"];
-const KNOWN_DRINK_VOLUMES_ML = { "7350160440035": 330 };
 const OPEN_FOOD_FACTS_FIELDS = "code,product_name,product_name_en,abbreviated_product_name,brands,ingredients_text,ingredients_text_en,ingredients_text_sv,ingredients_text_de,ingredients_text_fr,ingredients_text_es,ingredients_text_it,ingredients_text_nl,ingredients_text_da,ingredients_text_fi,ingredients_text_nb,ingredients_tags,allergens_tags,traces_tags,nutriments,nutrition_data_per,quantity,product_quantity,product_quantity_unit,serving_size,image_front_small_url,image_url";
 const PROFILE_PROTEIN_FACTORS = { general: 1.2, endurance: 1.4, strength: 1.6, sports: 1.6 };
 const ALLERGENS = [
@@ -1465,21 +1464,45 @@ async function searchFoodProducts() {
   button.disabled = true;
   status.textContent = "Searching Open Food Facts…";
   try {
-    const url = new URL("https://world.openfoodfacts.org/cgi/search.pl");
-    for (const [key, value] of Object.entries({
-      search_terms: query, search_simple: "1", action: "process", json: "1", page_size: "10", fields: OPEN_FOOD_FACTS_FIELDS,
-    })) url.searchParams.set(key, value);
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`Open Food Facts returned ${response.status}.`);
-    const data = await response.json();
-    if (generation !== foodSearchGeneration) return;
-    if (!Array.isArray(data.products)) throw new Error("Open Food Facts returned an invalid search response.");
-    const products = data.products.map((product) => productFromOpenFoodFacts({ product }, String(product.code || ""))).filter(Boolean);
+    let products;
+    let fallback = false;
+    try {
+      const url = new URL("https://world.openfoodfacts.org/cgi/search.pl");
+      for (const [key, value] of Object.entries({
+        search_terms: query, search_simple: "1", action: "process", json: "1", page_size: "10", fields: OPEN_FOOD_FACTS_FIELDS,
+      })) url.searchParams.set(key, value);
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`Open Food Facts returned ${response.status}.`);
+      const data = await response.json();
+      if (generation !== foodSearchGeneration) return;
+      if (!Array.isArray(data.products)) throw new Error("Open Food Facts returned an invalid search response.");
+      products = data.products.map((product) => productFromOpenFoodFacts({ product }, String(product.code || ""))).filter(Boolean);
+    } catch (error) {
+      if (generation !== foodSearchGeneration) return;
+      console.error("Could not search Open Food Facts:", error);
+      status.textContent = "Open Food Facts unavailable. Searching USDA FoodData Central…";
+      const url = new URL("https://api.nal.usda.gov/fdc/v1/foods/search");
+      url.searchParams.set("api_key", "DEMO_KEY");
+      url.searchParams.set("query", query);
+      url.searchParams.set("dataType", "Branded");
+      url.searchParams.set("pageSize", "10");
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`USDA FoodData Central returned ${response.status}.`);
+      const data = await response.json();
+      if (generation !== foodSearchGeneration) return;
+      if (!Array.isArray(data.foods)) throw new Error("USDA FoodData Central returned an invalid search response.");
+      products = data.foods.map((food) => window.MacroFoodDataCentral.productFromFoodDataCentral(food, String(food.gtinUpc || ""))).filter(Boolean);
+      fallback = true;
+    }
     if (!products.length) {
-      status.textContent = "No products with complete nutrition found. Try another name or enter the food manually.";
+      status.textContent = fallback
+        ? "Open Food Facts is unavailable, and USDA found no products with complete nutrition. Try another name or enter the food manually."
+        : "No products with complete nutrition found. Try another name or enter the food manually.";
       return;
     }
-    status.textContent = "Choose the matching product. Check its package and allergens.";
+    status.textContent = fallback
+      ? "Open Food Facts is unavailable. Showing USDA results; check the package and allergens."
+      : "Choose the matching product. Check its package and allergens.";
     for (const product of products) {
       const option = document.createElement("button");
       option.type = "button";
@@ -1490,14 +1513,14 @@ async function searchFoodProducts() {
     }
   } catch (error) {
     if (generation !== foodSearchGeneration) return;
-    console.error("Could not search Open Food Facts:", error);
-    status.textContent = "Couldn't search Open Food Facts. Check your connection or enter the food manually.";
+    console.error("Could not search USDA FoodData Central:", error);
+    status.textContent = "Couldn't search Open Food Facts or USDA. Check your connection or enter the food manually.";
   } finally {
     if (generation === foodSearchGeneration) button.disabled = false;
   }
 }
 
-function drinkVolumeMl(product) {
+function drinkVolumeMl(product, barcode = "") {
   const parseVolume = (text) => {
     const match = String(text || "").trim().match(/^(\d+(?:[.,]\d+)?)\s*(ml|cl|l)\.?$/i);
     if (!match) return null;
@@ -1506,9 +1529,11 @@ function drinkVolumeMl(product) {
     const volume = amount * multiplier;
     return Number.isFinite(volume) && volume >= 1 && volume <= 5000 ? volume : null;
   };
-  const isMultipack = /\d\s*[x×]\s*\d/i.test(String(product.quantity || ""));
+  const isMultipack = window.MacroFoodDataCentral.hasMultipack(`${product.quantity || ""} ${product.product_name || ""}`);
   return parseVolume(product.quantity)
     ?? (isMultipack ? null : parseVolume(`${product.product_quantity || ""} ${product.product_quantity_unit || ""}`))
+    ?? (isMultipack ? null : window.MacroFoodDataCentral.volumeFromText(product.product_name || product.product_name_en || product.abbreviated_product_name))
+    ?? (isMultipack ? null : window.MacroFoodDataCentral.knownDrinkVolumeMl(barcode))
     ?? parseVolume(product.serving_size);
 }
 
@@ -1541,7 +1566,7 @@ function productFromOpenFoodFacts(data, barcode) {
   const fat = numberOrNull(nutrients.fat_100g);
   const productName = product.product_name || product.product_name_en || product.abbreviated_product_name;
   if (!productName || [calories, protein, carbs, fat].some((value) => value === null)) return null;
-  const volumeMl = drinkVolumeMl(product) ?? KNOWN_DRINK_VOLUMES_ML[barcode] ?? null;
+  const volumeMl = drinkVolumeMl(product, barcode);
   const unit = String(product.nutrition_data_per || "").replace(/\s/g, "").toLowerCase() === "100ml" ? "ml" : "g";
   const defaultAmount = smallPackageAmount(product, volumeMl, unit);
   return {

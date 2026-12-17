@@ -467,6 +467,63 @@ test("drink package volume defaults to a whole bottle and scales its macros", ()
   assert.equal(product.protein * product.defaultAmount / 100, 19.14);
 });
 
+test("a Coke with its bottle size in the name defaults to 330 even if serving data says 100", () => {
+  const app = createApp();
+  app.context.product = {
+    product_name: "Coca-Cola Classic 0,33l", serving_size: "100 ml",
+    nutriments: { "energy-kcal_100g": 42, proteins_100g: 0, carbohydrates_100g: 10.6, fat_100g: 0 },
+  };
+  const product = vm.runInContext('productFromOpenFoodFacts({ product }, "54490703")', app.context);
+  assert.equal(product.defaultAmount, 330);
+  assert.equal(product.volumeMl, 330);
+  assert.equal(product.calories * product.defaultAmount / 100, 138.6);
+});
+
+test("a scanned 330 ml Coke previews and logs the full bottle", () => {
+  const app = createApp();
+  const elements = new Map();
+  function element() {
+    return {
+      children: [], textContent: "", append(...items) { this.children.push(...items); },
+      replaceChildren() { this.children = []; }, setAttribute() {},
+      addEventListener(type, handler) { this.handlers ||= {}; this.handlers[type] = handler; },
+      setCustomValidity() {},
+    };
+  }
+  app.context.document.getElementById = (id) => {
+    if (!elements.has(id)) elements.set(id, element());
+    return elements.get(id);
+  };
+  app.context.document.createElement = element;
+  app.context.document.createTextNode = (text) => ({ textContent: text });
+  app.context.window.MacroTrackerProteinQuality = { estimateProteinQuality: () => ({ reason: "unknown" }) };
+  app.context.crypto = require("node:crypto").webcrypto;
+  app.context.product = {
+    product_name: "Coca-Cola Classic 0,33l", serving_size: "100 ml",
+    nutriments: { "energy-kcal_100g": 42, proteins_100g: 0, carbohydrates_100g: 10.6, fat_100g: 0 },
+  };
+  vm.runInContext(`saveState = () => true; render = () => {}; closeModal = () => {};
+    showToast = () => {}; showAddedAllergenAlert = () => {};
+    renderLookupProduct(productFromOpenFoodFacts({ product }, "54490703"));`, app.context);
+  const actions = elements.get("lookup-result").children.find((child) => child.className === "lookup-actions");
+  assert.equal(actions.children[0].value, "330");
+  actions.children[1].handlers.click();
+  assert.equal(vm.runInContext("state.entries[0].amount", app.context), 330);
+  assert.equal(vm.runInContext("state.entries[0].calories", app.context), 138.6);
+  assert.ok(Math.abs(vm.runInContext("state.entries[0].carbs", app.context) - 34.98) < 1e-10);
+});
+
+test("known Coke barcode fills the bottle size when package metadata is missing", () => {
+  const app = createApp();
+  app.context.product = {
+    product_name: "Coca-Cola", serving_size: "100 ml",
+    nutriments: { "energy-kcal_100g": 42, proteins_100g: 0, carbohydrates_100g: 10.6, fat_100g: 0 },
+  };
+  assert.equal(vm.runInContext('productFromOpenFoodFacts({ product }, "54490703").defaultAmount', app.context), 330);
+  app.context.product.quantity = "1.5 l";
+  assert.equal(vm.runInContext('productFromOpenFoodFacts({ product }, "54490703").defaultAmount', app.context), null);
+});
+
 test("small packages default to one portion while large containers stay at 100", () => {
   const app = createApp();
   app.context.product = {
@@ -495,6 +552,7 @@ test("drink size uses valid volume metadata without mistaking a multipack for on
   assert.equal(vm.runInContext('drinkVolumeMl({ quantity: "6 x 330 ml", product_quantity: 1980, product_quantity_unit: "ml", serving_size: "330 ml" })', app.context), 330);
   assert.equal(vm.runInContext('drinkVolumeMl({ quantity: "6 x 330 ml", product_quantity: 1980, product_quantity_unit: "ml" })', app.context), null);
   assert.equal(vm.runInContext('drinkVolumeMl({ quantity: "750 g" })', app.context), null);
+  assert.equal(vm.runInContext('drinkVolumeMl({ quantity: "6 x 330 ml", product_name: "Coke 330 ml" })', app.context), null);
 });
 
 test("the specified 33 cl drink retains its bottle size when package data is missing", () => {

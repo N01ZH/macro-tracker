@@ -7,6 +7,7 @@ const test = require("node:test");
 const vm = require("node:vm");
 const goalTargets = require("../goal-targets.js");
 const proteinQuality = require("../protein-quality.js");
+const foodData = require("../food-data-central.js");
 
 function createApp() {
   const elements = new Map();
@@ -39,6 +40,7 @@ function createApp() {
       MacroMateSupabase: { peekSession: () => null },
       MacroMateGoalTargets: goalTargets,
       MacroTrackerProteinQuality: proteinQuality,
+      MacroFoodDataCentral: foodData,
     },
     localStorage: { getItem: () => null, setItem() {} },
     document: {
@@ -111,6 +113,63 @@ test("name search ignores stale responses and reports unavailable providers", as
   app.context.fetch = async () => { throw new Error("offline"); };
   await vm.runInContext("searchFoodProducts()", app.context);
   assert.match(app.elements.get("food-search-status").textContent, /couldn't search/i);
+});
+
+test("name search falls back to USDA when Open Food Facts is unavailable", async () => {
+  const app = createApp();
+  app.context.console = { error() {} };
+  app.form.elements.name.value = "Coca Cola";
+  app.context.fetch = async (url) => {
+    if (url.hostname === "world.openfoodfacts.org") return { ok: false, status: 503 };
+    assert.equal(url.hostname, "api.nal.usda.gov");
+    assert.equal(url.searchParams.get("query"), "Coca Cola");
+    return { ok: true, json: async () => ({ foods: [{
+      description: "Coca-Cola Classic 0,33l", gtinUpc: "54490703",
+      servingSize: 100, servingSizeUnit: "g",
+      labelNutrients: { calories: { value: 42 }, protein: { value: 0 }, carbohydrates: { value: 10.6 }, fat: { value: 0 } },
+    }] }) };
+  };
+  await vm.runInContext("searchFoodProducts()", app.context);
+  assert.match(app.elements.get("food-search-status").textContent, /showing USDA results/i);
+  app.elements.get("food-search-results").children[0].handlers.click();
+  assert.equal(app.form.elements.amount.value, "330");
+  assert.equal(app.form.elements.calories.value, "42");
+  assert.equal(vm.runInContext("selectedManualProduct.source", app.context), "USDA FoodData Central");
+});
+
+test("a stale failed name search does not start the USDA fallback", async () => {
+  const app = createApp();
+  app.form.elements.name.value = "Coca Cola";
+  let release;
+  let calls = 0;
+  app.context.fetch = () => { calls++; return new Promise((resolve) => { release = resolve; }); };
+  const pending = vm.runInContext("searchFoodProducts()", app.context);
+  vm.runInContext("resetFoodProductSearch()", app.context);
+  release({ ok: false, status: 503 });
+  await pending;
+  assert.equal(calls, 1);
+  assert.equal(app.elements.get("food-search-status").textContent, "");
+});
+
+test("USDA fallback uses search nutrients and reports an empty result accurately", async () => {
+  const app = createApp();
+  app.context.console = { error() {} };
+  app.form.elements.name.value = "Tuna";
+  let foods = [{
+    description: "Tuna", gtinUpc: "123", servingSize: 85, servingSizeUnit: "g",
+    foodNutrients: [
+      { nutrientId: 1008, value: 100 }, { nutrientId: 1003, value: 23 },
+      { nutrientId: 1005, value: 0 }, { nutrientId: 1004, value: 1 },
+    ],
+  }];
+  app.context.fetch = async (url) => url.hostname === "world.openfoodfacts.org"
+    ? { ok: false, status: 503 } : { ok: true, json: async () => ({ foods }) };
+  await vm.runInContext("searchFoodProducts()", app.context);
+  app.elements.get("food-search-results").children[0].handlers.click();
+  assert.equal(app.form.elements.protein.value, "23");
+  foods = [];
+  await vm.runInContext("searchFoodProducts()", app.context);
+  assert.match(app.elements.get("food-search-status").textContent, /USDA found no products/i);
 });
 
 test("editing a selected product clears its identity without changing its nutrition unit", () => {

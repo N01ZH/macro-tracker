@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { expandUpce, productFromFoodDataCentral } = require("../food-data-central.js");
+const { expandUpce, productFromFoodDataCentral, volumeFromText } = require("../food-data-central.js");
 
 test("expands valid UPC-E codes and rejects invalid checksums", () => {
   assert.equal(expandUpce("04252614"), "042100005264");
@@ -86,6 +86,32 @@ test("uses a small USDA serving in grams without defaulting to a large one", () 
   assert.equal(productFromFoodDataCentral(food, "123").defaultAmount, 60);
   food.servingSize = 1000;
   assert.equal(productFromFoodDataCentral(food, "123").defaultAmount, null);
+});
+
+test("extracts a single volume from product text without guessing multipacks or nutrition bases", () => {
+  assert.equal(volumeFromText("Coca-Cola Classic 0,33l"), 330);
+  assert.equal(volumeFromText("Drink 33 cl"), 330);
+  assert.equal(volumeFromText("Milk 1,5 l"), 1500);
+  for (const text of ["6 x 330 ml", "330 ml x 6", "6-pack 330 ml", "Nutrition per 100 ml", "330 ml or 1 l"]) {
+    assert.equal(volumeFromText(text), null, text);
+  }
+});
+
+test("USDA product names and known barcodes supply a small bottle size", () => {
+  const food = {
+    description: "Coca-Cola Classic 0,33l", servingSize: 100, servingSizeUnit: "g",
+    labelNutrients: { calories: { value: 42 }, protein: { value: 0 }, carbohydrates: { value: 10.6 }, fat: { value: 0 } },
+  };
+  let product = productFromFoodDataCentral(food, "54490703");
+  assert.equal(product.defaultAmount, 330);
+  assert.equal(product.volumeMl, 330);
+  assert.equal(product.calories * product.defaultAmount / 100, 138.6);
+  food.description = "Coca-Cola";
+  product = productFromFoodDataCentral(food, "54490703");
+  assert.equal(product.defaultAmount, 330);
+  food.description = "Milk 1,5 l";
+  product = productFromFoodDataCentral(food, "123");
+  assert.equal(product.defaultAmount, null);
 });
 
 test("rejects incomplete milliliter nutrition rather than assuming missing macros are zero", () => {

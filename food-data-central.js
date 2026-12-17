@@ -1,6 +1,31 @@
 "use strict";
 
 (function exposeFoodDataCentral(root) {
+  const knownDrinkVolumesMl = { "54490703": 330, "7350160440035": 330 };
+
+  function hasMultipack(text) {
+    const value = String(text || "");
+    const before = value.match(/\b(\d+)\s*(?:[x×]\s*\d|[-\s]*(?:pack|pcs|cans?|bottles?|burkar|flaskor)\b)/i);
+    const after = value.match(/\b\d+(?:[.,]\d+)?\s*(?:ml|cl|l)\s*[x×]\s*(\d+)\b/i);
+    return Boolean((before && Number(before[1]) > 1) || (after && Number(after[1]) > 1));
+  }
+
+  function volumeFromText(text) {
+    const value = String(text || "");
+    if (hasMultipack(value)) return null;
+    const matches = [...value.matchAll(/(?:^|[^\p{L}\p{N}.,])(\d+(?:[.,]\d+)?)\s*(ml|cl|l)(?![\p{L}\p{N}])/giu)];
+    if (matches.length !== 1) return null;
+    const match = matches[0];
+    const prefix = value.slice(0, match.index + match[0].indexOf(match[1]));
+    if (/(?:\/|\bper)\s*$/i.test(prefix)) return null;
+    const volume = Number(match[1].replace(",", ".")) * { ml: 1, cl: 10, l: 1000 }[match[2].toLowerCase()];
+    return Number.isFinite(volume) && volume >= 1 && volume <= 5000 ? Math.round(volume * 1000) / 1000 : null;
+  }
+
+  function knownDrinkVolumeMl(barcode) {
+    return knownDrinkVolumesMl[String(barcode)] ?? null;
+  }
+
   function barcodeMatches(expected, candidate) {
     const actual = String(candidate || "").replace(/\D/g, "");
     return actual === expected
@@ -76,14 +101,18 @@
     if (Object.values(nutrientsPerHundred).some((value) => value === null)) return null;
 
     const perHundred = (key) => nutrientsPerHundred[key];
+    const multiple = hasMultipack(`${food.packageWeight || ""} ${food.description}`);
+    const volumeMl = multiple ? null
+      : volumeFromText(food.packageWeight) ?? volumeFromText(food.description) ?? knownDrinkVolumeMl(barcode);
+    const suggestedAmount = volumeMl ?? basis?.amount ?? null;
     return {
       name: food.description,
       brand: food.brandOwner || food.brandName || "",
       ingredients: food.ingredients || food.ingredientsText || "",
       barcode: food.gtinUpc || barcode,
       unit: basis?.unit || "g",
-      defaultAmount: basis && basis.amount >= 1 && basis.amount <= 500 ? basis.amount : null,
-      volumeMl: basis?.unit === "ml" && basis.amount >= 1 && basis.amount <= 5000 ? basis.amount : null,
+      defaultAmount: suggestedAmount >= 1 && suggestedAmount <= 500 ? suggestedAmount : null,
+      volumeMl: volumeMl ?? (basis?.unit === "ml" && basis.amount >= 1 && basis.amount <= 5000 ? basis.amount : null),
       calories: perHundred("calories"),
       protein: perHundred("protein"),
       carbs: perHundred("carbs"),
@@ -95,7 +124,10 @@
   const api = Object.freeze({
     barcodeMatches,
     expandUpce,
+    hasMultipack,
+    knownDrinkVolumeMl,
     productFromFoodDataCentral,
+    volumeFromText,
   });
   root.MacroFoodDataCentral = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
