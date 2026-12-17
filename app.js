@@ -199,6 +199,7 @@ async function refreshAccountNow() {
   cloudPastEntries = (remoteData.entries || []).filter((entry) => entry.date !== state.date);
   localPastEntries = cloudPastEntries;
   syncInfo.revision = remoteData.revision;
+  syncInfo.base = goalsProfileSnapshot();
   persistActiveState();
   persistSyncInfo();
   render();
@@ -206,30 +207,77 @@ async function refreshAccountNow() {
   byId("sync-status").textContent = "Your data syncs to your account.";
 }
 
+let accountReactivating = false;
+
 function refreshAccountInBackground() {
-  if (!currentUser || !cloudSyncReady || syncInfo?.dirty) return;
-  queueAccountRefresh().catch((error) => {
+  if (!currentUser) return;
+  let task;
+  if (!cloudSyncReady) {
+    // Sync was paused or failed earlier; retry so devices don't stay out of sync.
+    if (accountReactivating || !byId("settings-modal").hidden) return;
+    accountReactivating = true;
+    task = activateAccount(currentUser, { bootstrap: true }).finally(() => { accountReactivating = false; });
+  } else if (syncInfo?.dirty) {
+    task = queueAccountSync();
+  } else {
+    task = queueAccountRefresh();
+  }
+  task.catch((error) => {
     console.error("Could not refresh MacroTracker account data:", error);
     byId("sync-status").textContent = "Couldn't refresh account data. Your device data is safe; check your connection.";
   });
 }
 
-async function syncAccountNow() {
+function goalsProfileSnapshot() {
+  return JSON.stringify({ goals: state.goals, profile: state.profile });
+}
+
+// Combines account data saved by another device with local unsynced edits.
+// Food entries are merged by id; goals and profile follow the remote copy
+// unless they were changed locally since the last sync.
+function mergeRemoteData(remoteData) {
+  const remoteEntries = remoteData.entries || [];
+  if (syncInfo.base && syncInfo.base === goalsProfileSnapshot()) {
+    state.goals = { ...DEFAULT_GOALS, ...(remoteData.goals || {}) };
+    state.profile = remoteData.profile || null;
+  }
+  state.entries = mergeEntries(remoteEntries.filter((entry) => entry.date === state.date), state.entries);
+  cloudPastEntries = mergeEntries(remoteEntries.filter((entry) => entry.date !== state.date), cloudPastEntries);
+  localPastEntries = cloudPastEntries;
+  syncInfo.revision = remoteData.revision || null;
+}
+
+async function syncAccountNow(retryOnConflict = true) {
   refreshDate();
   if (!currentUser || !cloudSyncReady || !syncInfo?.dirty) return;
   const userId = currentUser.id;
   const snapshot = JSON.stringify(state);
+  const baseSnapshot = goalsProfileSnapshot();
   const revision = crypto.randomUUID();
-  await window.MacroMateSupabase.saveUserData({
-    user_id: userId,
-    goals: state.goals,
-    entries: [...cloudPastEntries, ...state.entries],
-    profile: state.profile,
-    revision,
-    updated_at: new Date().toISOString(),
-  }, syncInfo.revision);
+  try {
+    await window.MacroMateSupabase.saveUserData({
+      user_id: userId,
+      goals: state.goals,
+      entries: [...cloudPastEntries, ...state.entries],
+      profile: state.profile,
+      revision,
+      updated_at: new Date().toISOString(),
+    }, syncInfo.revision);
+  } catch (error) {
+    if (!retryOnConflict || !error.message.startsWith("Sync conflict:")) throw error;
+    const remoteData = await window.MacroMateSupabase.getUserData(userId);
+    if (currentUser?.id !== userId) return;
+    if (remoteData) mergeRemoteData(remoteData);
+    else syncInfo.revision = null;
+    persistActiveState();
+    persistSyncInfo();
+    render();
+    if (byId("settings-modal").hidden) renderGoalSetupForm();
+    return syncAccountNow(false);
+  }
   if (currentUser?.id === userId) {
     syncInfo.revision = revision;
+    syncInfo.base = baseSnapshot;
     syncInfo.importedGuestIds = [...new Set([...syncInfo.importedGuestIds, ...syncInfo.pendingGuestIds])];
     syncInfo.pendingGuestIds = [];
     syncInfo.dirty = JSON.stringify(state) !== snapshot;
@@ -245,11 +293,12 @@ function persistSyncInfo() {
 
 function loadSyncInfo() {
   const raw = localStorage.getItem(`${activeStorageKey}.sync`);
-  if (!raw) return { revision: null, dirty: false, importedGuestIds: [], pendingGuestIds: [] };
+  if (!raw) return { revision: null, dirty: false, base: null, importedGuestIds: [], pendingGuestIds: [] };
   const info = JSON.parse(raw);
   return {
     revision: typeof info.revision === "string" ? info.revision : null,
     dirty: info.dirty === true,
+    base: typeof info.base === "string" ? info.base : null,
     importedGuestIds: Array.isArray(info.importedGuestIds) ? info.importedGuestIds : [],
     pendingGuestIds: Array.isArray(info.pendingGuestIds) ? info.pendingGuestIds : [],
   };
@@ -274,6 +323,16 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
   if (!bootstrap && !currentUser && guestData) {
     localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(guestData));
     localStorage.setItem(STORAGE_KEY, JSON.stringify(guestData));
+  }
+  if (!user.created_at && typeof window.MacroMateSupabase.getCurrentUser === "function") {
+    // Charts start on the account creation day, so every device needs the same value.
+    try {
+      const full = (await window.MacroMateSupabase.getCurrentUser())?.user;
+      if (full?.id === user.id) user = { ...user, ...full };
+    } catch (error) {
+      console.warn("Could not load the account creation date:", error);
+    }
+    if (activation !== activationGeneration) return false;
   }
   currentUser = user;
   activeStorageKey = `${ACCOUNT_STORAGE_PREFIX}${user.id}`;
@@ -314,13 +373,14 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
   }
 
   if (activation !== activationGeneration) return false;
-  if (editCount !== activationEditCount || (syncInfo.dirty && syncInfo.revision !== (remoteData?.revision || null))) {
+  if (editCount !== activationEditCount) {
     if (editCount === activationEditCount && accountCacheExists) applyState(accountCache);
     render();
     setAccountMessage("Account data changed on another device. Your local changes are saved here and have not overwritten it.", true);
     byId("sync-status").textContent = "Sync paused to protect your local changes.";
     return false;
   }
+  const diverged = Boolean(remoteData) && syncInfo.dirty && syncInfo.revision !== remoteData.revision;
   const remotePastEntries = (remoteData?.entries || []).filter((entry) => entry.date !== state.date);
   cloudPastEntries = syncInfo.dirty ? mergeEntries(remotePastEntries, localPastEntries) : remotePastEntries;
   cloudPastEntries = mergeEntries(cloudPastEntries, guestEntries.filter((entry) => entry.date !== state.date));
@@ -342,8 +402,10 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
       entries: remoteData?.entries || [],
       profile: remoteData?.profile || (accountCacheExists ? accountCache.profile : guestData?.profile) || null,
     });
+    if (remoteData && !guestData) syncInfo.base = goalsProfileSnapshot();
   }
   state.entries = mergeEntries(state.entries, guestEntries.filter((entry) => entry.date === state.date));
+  if (diverged) mergeRemoteData(remoteData);
   syncInfo.revision = remoteData?.revision || null;
   syncInfo.pendingGuestIds.push(...guestEntries.map((entry) => entry.id));
   syncInfo.dirty = syncInfo.dirty || !remoteData || guestEntries.length > 0;
