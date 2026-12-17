@@ -7,15 +7,15 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261217-21">
-    <script src="supabase-config.js?v=20261217-21" defer></script>
-    <script src="username-utils.js?v=20261217-21" defer></script>
-    <script src="supabase-client.js?v=20261217-21" defer></script>
-    <script src="goal-targets.js?v=20261217-21" defer></script>
-    <script src="protein-quality.js?v=20261217-21" defer></script>
-    <script src="food-data-central.js?v=20261217-21" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261217-21" defer></script>
-    <script src="app.js?v=20261217-21" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261217-24">
+    <script src="supabase-config.js?v=20261217-24" defer></script>
+    <script src="username-utils.js?v=20261217-24" defer></script>
+    <script src="supabase-client.js?v=20261217-24" defer></script>
+    <script src="goal-targets.js?v=20261217-24" defer></script>
+    <script src="protein-quality.js?v=20261217-24" defer></script>
+    <script src="food-data-central.js?v=20261217-24" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261217-24" defer></script>
+    <script src="app.js?v=20261217-24" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -33,6 +33,7 @@
       </header>
 
       <main>
+        <p id="storage-error" class="form-error storage-error" role="alert" hidden></p>
         <section class="welcome-row">
           <div>
             <p class="eyebrow">YOUR DAILY CHECK-IN</p>
@@ -44,9 +45,9 @@
 
         <div class="main-tabs" role="tablist" aria-label="Main views">
           <button class="main-tab active" id="main-tab-today" type="button" role="tab" aria-selected="true" aria-controls="today-panel" data-main-tab="today">Today</button>
-          <button class="main-tab" id="main-tab-goals" type="button" role="tab" aria-selected="false" aria-controls="goals-panel" data-main-tab="goals">Goals</button>
-          <button class="main-tab" id="main-tab-analytics" type="button" role="tab" aria-selected="false" aria-controls="analytics-panel" data-main-tab="analytics">Analytics</button>
-          <button class="main-tab" id="main-tab-chatgpt" type="button" role="tab" aria-selected="false" aria-controls="chatgpt-panel" data-main-tab="chatgpt">ChatGPT</button>
+          <button class="main-tab" id="main-tab-goals" type="button" role="tab" aria-selected="false" aria-controls="goals-panel" data-main-tab="goals" tabindex="-1">Goals</button>
+          <button class="main-tab" id="main-tab-analytics" type="button" role="tab" aria-selected="false" aria-controls="analytics-panel" data-main-tab="analytics" tabindex="-1">Analytics</button>
+          <button class="main-tab" id="main-tab-chatgpt" type="button" role="tab" aria-selected="false" aria-controls="chatgpt-panel" data-main-tab="chatgpt" tabindex="-1">ChatGPT</button>
         </div>
 
         <div id="today-panel" class="main-panel" role="tabpanel" aria-labelledby="main-tab-today" data-main-panel="today">
@@ -352,7 +353,7 @@
           <div><p class="eyebrow">QUICK ADD</p><h2 id="scanner-modal-title">Scan a barcode</h2></div>
           <button class="icon-button close-button" type="button" data-close aria-label="Close dialog">×</button>
         </div>
-        <p class="scanner-intro">Look up packaged food from Open Food Facts and USDA FoodData Central. Keep the barcode centered in the guide; if it looks blurry, move the phone slightly farther away.</p>
+        <p class="scanner-intro">Keep the barcode inside the guide in good light. If it looks blurry, hold the phone farther away and move slowly until it is sharp. You can also enter the barcode below.</p>
         <div class="camera-frame" id="camera-frame">
           <div id="camera-reader"></div>
           <div class="camera-placeholder" id="camera-placeholder"><span class="camera-symbol" aria-hidden="true">▤</span><span id="camera-message">Your camera is ready when you are.</span></div>

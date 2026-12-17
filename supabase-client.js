@@ -6,6 +6,7 @@
   const callbackKey = "macromate.supabase.pending-callback";
   let callbackError = "";
   let refreshPromise = null;
+  let sessionGeneration = 0;
 
   function isConfigured() {
     return Boolean(config.url && config.anonKey);
@@ -26,6 +27,7 @@
   }
 
   function saveSession(session) {
+    sessionGeneration += 1;
     if (!session?.access_token) {
       localStorage.removeItem(sessionKey);
       return null;
@@ -70,20 +72,28 @@
   async function refreshSession() {
     if (refreshPromise) return refreshPromise;
     refreshPromise = (async () => {
+      const generation = sessionGeneration;
+      const originalSession = localStorage.getItem(sessionKey);
       const current = peekSession();
       if (!current?.refresh_token) {
         saveSession(null);
         return null;
       }
+      const isUnchanged = () => generation === sessionGeneration && localStorage.getItem(sessionKey) === originalSession;
       try {
         const refreshed = await authRequest("token?grant_type=refresh_token", { refresh_token: current.refresh_token });
+        if (!isUnchanged()) return peekSession();
         return saveSession(refreshed);
       } catch (error) {
         if (/invalid refresh token|refresh token (not found|is invalid)/i.test(error.message || "")) {
-          saveSession(null);
-          localStorage.removeItem(callbackKey);
-          return null;
+          if (isUnchanged()) {
+            saveSession(null);
+            localStorage.removeItem(callbackKey);
+            return null;
+          }
+          return peekSession();
         }
+        if (!isUnchanged()) return peekSession();
         throw error;
       }
     })();
@@ -186,6 +196,8 @@
 
   async function signOut() {
     const session = peekSession();
+    saveSession(null);
+    localStorage.removeItem(callbackKey);
     if (session?.access_token) {
       try {
         await authRequest("logout", undefined, session.access_token);
@@ -195,8 +207,6 @@
         console.error("Could not revoke the remote MacroTracker session:", error);
       }
     }
-    saveSession(null);
-    localStorage.removeItem(callbackKey);
   }
 
   async function getCurrentUser() {

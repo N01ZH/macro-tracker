@@ -6,11 +6,12 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-function createAccountApp({ cache, info, guest, remote, get = async () => remote, save = async () => {} }) {
+function createAccountApp({ cache, info, guest, legacy, session, remote, get = async () => remote, save = async () => {} }) {
   const today = new Date();
   const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
   const stored = new Map();
   if (guest) stored.set("macromate.v1.guest", JSON.stringify(guest));
+  if (legacy) stored.set("macromate.v1", JSON.stringify(legacy));
   const key = "macromate.v1.account.user-1";
   if (cache) stored.set(key, JSON.stringify({ ...cache, date }));
   if (info) stored.set(`${key}.sync`, JSON.stringify(info));
@@ -19,7 +20,7 @@ function createAccountApp({ cache, info, guest, remote, get = async () => remote
   const sandbox = {
     window: {
       MacroMateSupabase: {
-        peekSession: () => null,
+        peekSession: () => session || null,
         getUserData: get,
         saveUserData: async (...args) => { writes.push(args); await save(...args); },
       },
@@ -58,6 +59,59 @@ function createAccountApp({ cache, info, guest, remote, get = async () => remote
   return { context, date, writes, stored, elements };
 }
 
+test("an account session never initializes from the shared legacy cache", () => {
+  const app = createAccountApp({
+    legacy: { entries: [{ id: "other-account", date: new Date().toISOString().slice(0, 10) }] },
+    session: { user: { id: "user-1" } },
+  });
+  assert.equal(vm.runInContext("state.entries.length", app.context), 0);
+  assert.equal(vm.runInContext("activeStorageKey", app.context), "macromate.v1.account.user-1");
+  vm.runInContext("persistActiveState()", app.context);
+  assert.equal(JSON.parse(app.stored.get("macromate.v1")).entries[0].id, "other-account");
+});
+
+test("guest initialization leaves untrusted legacy data untouched and does not import it", async () => {
+  const legacy = { entries: [{ id: "legacy", date: new Date().toISOString().slice(0, 10) }] };
+  const app = createAccountApp({
+    legacy,
+    remote: { revision: "first", entries: [], goals: {}, profile: null },
+  });
+  assert.equal(vm.runInContext("activeStorageKey", app.context), "macromate.v1.guest");
+  assert.equal(vm.runInContext("state.entries.length", app.context), 0);
+  vm.runInContext('state.entries.push({ id: "new-guest", date: state.date }); saveState()', app.context);
+  assert.deepEqual(JSON.parse(app.stored.get("macromate.v1")), legacy);
+
+  await vm.runInContext('activateAccount({ id: "user-1" }, { guestData: JSON.parse(serializedState()) })', app.context);
+  assert.deepEqual(Array.from(app.writes[0][0].entries.map((entry) => entry.id)), ["new-guest"]);
+  assert.deepEqual(JSON.parse(app.stored.get("macromate.v1")), legacy);
+});
+
+for (const hasGuest of [false, true]) {
+  test(`sign-out ${hasGuest ? "restores guest data" : "starts an empty guest log"} without exposing legacy data`, async () => {
+    const date = new Date().toISOString().slice(0, 10);
+    const legacy = { entries: [{ id: "legacy-account", date }] };
+    const guest = hasGuest ? { entries: [{ id: "guest", date }], goals: {}, profile: null } : null;
+    const app = createAccountApp({
+      legacy, guest, session: { user: { id: "user-1" } },
+      cache: { entries: [{ id: "account", date }] },
+    });
+    const button = app.context.document.getElementById("signout-button");
+    button.addEventListener = (name, handler) => { button[name] = handler; };
+    app.context.window.MacroMateSupabase.signOut = async () => {};
+    vm.runInContext("resetGoalsForm = () => {}; showToast = () => {};", app.context);
+    const source = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
+    const start = source.indexOf('byId("signout-button").addEventListener');
+    const end = source.indexOf('byId("goal-setup-form").addEventListener', start);
+    vm.runInContext(source.slice(start, end), app.context);
+
+    await button.click();
+    assert.equal(vm.runInContext("activeStorageKey", app.context), "macromate.v1.guest");
+    assert.deepEqual(Array.from(vm.runInContext("state.entries.map((entry) => entry.id)", app.context)), hasGuest ? ["guest"] : []);
+    assert.deepEqual(JSON.parse(app.stored.get("macromate.v1")), legacy);
+    assert.equal(JSON.parse(app.stored.get("macromate.v1.account.user-1")).entries[0].id, "account");
+  });
+}
+
 test("a clean stale cache does not restore an entry deleted on another device", async () => {
   const today = new Date();
   const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
@@ -70,6 +124,58 @@ test("a clean stale cache does not restore an entry deleted on another device", 
   assert.equal(synced, true);
   assert.equal(vm.runInContext("state.entries.length", app.context), 0);
   assert.equal(app.writes.length, 0);
+});
+
+test("sign-in retains dirty same-day account entries alongside guest and remote data", async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const guest = { goals: {}, profile: null, entries: [{ id: "guest-today", date: today }] };
+  const app = createAccountApp({
+    cache: { entries: [{ id: "account-local", date: today }] },
+    info: { revision: "old", dirty: true, importedGuestIds: [], pendingGuestIds: [] },
+    guest,
+    remote: { revision: "new", entries: [{ id: "remote-today", date: today }], goals: {}, profile: null },
+  });
+  app.context.guestData = guest;
+
+  assert.equal(await vm.runInContext('activateAccount({ id: "user-1" }, { guestData })', app.context), true);
+  assert.deepEqual(
+    Array.from(vm.runInContext("state.entries.map((entry) => entry.id)", app.context)).sort(),
+    ["account-local", "guest-today", "remote-today"],
+  );
+  assert.deepEqual(
+    Array.from(app.writes[0][0].entries.map((entry) => entry.id)).sort(),
+    ["account-local", "guest-today", "remote-today"],
+  );
+});
+
+test("same-entry device conflicts pause sync without overwriting either version", async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const app = createAccountApp({
+    cache: { entries: [{ id: "shared-entry", date: today, calories: 100 }] },
+    info: { revision: "old", dirty: true, importedGuestIds: [], pendingGuestIds: [] },
+    remote: { revision: "new", entries: [{ id: "shared-entry", date: today, calories: 200 }], goals: {}, profile: null },
+  });
+
+  assert.equal(await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context), false);
+  assert.equal(vm.runInContext("state.entries[0].calories", app.context), 100);
+  assert.equal(vm.runInContext("cloudSyncReady", app.context), false);
+  assert.equal(app.writes.length, 0);
+});
+
+test("a sync conflict on an edited entry does not retry over a newer device edit", async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  let remote = { revision: "first", entries: [{ id: "shared-entry", date: today, calories: 100 }], goals: {}, profile: null };
+  const app = createAccountApp({
+    get: async () => remote,
+    save: async () => { throw new Error("Sync conflict: account data changed on another device."); },
+  });
+  await vm.runInContext('activateAccount({ id: "user-1" }, { bootstrap: true })', app.context);
+  vm.runInContext('state.entries[0].calories = 150; saveState(); clearTimeout(cloudSyncTimer)', app.context);
+  remote = { revision: "second", entries: [{ id: "shared-entry", date: today, calories: 200 }], goals: {}, profile: null };
+
+  await assert.rejects(vm.runInContext("queueAccountSync()", app.context), /same food entry changed/);
+  assert.equal(vm.runInContext("state.entries[0].calories", app.context), 150);
+  assert.equal(app.writes.length, 1);
 });
 
 test("refresh pulls another session's food and goals without writing them back", async () => {

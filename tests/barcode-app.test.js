@@ -7,16 +7,30 @@ const test = require("node:test");
 const vm = require("node:vm");
 const foodData = require("../food-data-central.js");
 
-function createApp({ videoWidth = 0, videoHeight = 0 } = {}) {
+function createApp({ videoWidth = 0, videoHeight = 0, capabilities = null, focusError = null, startGate = null, focusGate = null } = {}) {
   const elements = new Map();
   let scan;
   let scanOptions;
   let scannerConfig;
+  let constraints;
+  let scanner;
   const video = { videoWidth, videoHeight };
   const formats = { EAN_13: 0, EAN_8: 1, UPC_A: 2, UPC_E: 3 };
   class Scanner {
-    constructor(_element, config) { scannerConfig = config; }
-    async start(_camera, options, callback) { scan = callback; scanOptions = options; }
+    constructor(_element, config) { scannerConfig = config; scanner = this; }
+    async start(_camera, options, callback) {
+      scan = callback; scanOptions = options;
+      if (startGate) await startGate;
+      this.isScanning = true;
+    }
+    async stop() { this.isScanning = false; }
+    clear() {}
+    getRunningTrackCapabilities() { return capabilities; }
+    async applyVideoConstraints(value) {
+      constraints = value;
+      if (focusGate) await focusGate;
+      if (focusError) throw focusError;
+    }
   }
   const sandbox = {
     window: { MacroMateSupabase: { peekSession: () => null }, Html5Qrcode: Scanner, Html5QrcodeSupportedFormats: formats, MacroFoodDataCentral: foodData },
@@ -28,6 +42,7 @@ function createApp({ videoWidth = 0, videoHeight = 0 } = {}) {
       getElementById(id) {
         if (!elements.has(id)) elements.set(id, {
           hidden: false, textContent: "", value: "", style: {},
+          classList: { add() {}, remove() {} },
           querySelector: () => id === "camera-reader" ? video : {},
         });
         return elements.get(id);
@@ -44,6 +59,7 @@ function createApp({ videoWidth = 0, videoHeight = 0 } = {}) {
   assert.notEqual(end, -1);
   const context = vm.createContext(sandbox);
   vm.runInContext(`${source.slice(0, end)}
+    globalThis.realStopCamera = stopCamera;
     stopCamera = async () => {};
     globalThis.realLookupBarcode = lookupBarcode;
     lookupBarcode = (barcode, alternate) => { globalThis.lookup = [barcode, alternate]; };
@@ -53,6 +69,8 @@ function createApp({ videoWidth = 0, videoHeight = 0 } = {}) {
     getScan: () => scan,
     getScanOptions: () => scanOptions,
     getScannerConfig: () => scannerConfig,
+    getConstraints: () => constraints,
+    getScanner: () => scanner,
     formats,
   };
 }
@@ -71,10 +89,145 @@ test("scanner does not expand an EAN-8 barcode", async () => {
   assert.deepEqual(Array.from(app.context.lookup), ["04252614", null]);
 });
 
-test("scanner requests a camera preview aspect ratio that avoids phone letterboxing", async () => {
+test("scanner does not force the camera to a fixed aspect ratio", async () => {
   const app = createApp();
   await vm.runInContext("startCamera()", app.context);
-  assert.equal(app.getScanOptions().aspectRatio, 1.333333);
+  assert.equal(app.getScanOptions().aspectRatio, undefined);
+});
+
+test("scanner requests continuous focus only when the camera supports it", async () => {
+  const supported = createApp({ capabilities: { focusMode: ["manual", "continuous"] } });
+  await vm.runInContext("startCamera()", supported.context);
+  assert.equal(supported.getConstraints().advanced[0].focusMode, "continuous");
+  const unsupported = createApp({ capabilities: { focusMode: ["manual"] } });
+  await vm.runInContext("startCamera()", unsupported.context);
+  assert.equal(unsupported.getConstraints(), undefined);
+});
+
+test("scanner remains usable if continuous focus is rejected", async () => {
+  const app = createApp({ capabilities: { focusMode: ["continuous"] }, focusError: new Error("not supported") });
+  const warnings = [];
+  app.context.console = { warn: (...args) => warnings.push(args), error: console.error };
+  await vm.runInContext("startCamera()", app.context);
+  assert.match(app.context.document.getElementById("camera-start").textContent, /Camera on/);
+  assert.equal(warnings.length, 1);
+  assert.equal(typeof app.getScan(), "function");
+});
+
+test("scanner restarts after its preview changes size", async () => {
+  const app = createApp();
+  const reader = app.context.document.getElementById("camera-reader");
+  reader.clientWidth = 300;
+  reader.clientHeight = 225;
+  let observer;
+  let timer;
+  app.context.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observer = this; }
+    observe() {}
+    disconnect() { this.disconnected = true; }
+  };
+  app.context.setTimeout = (callback) => { timer = callback; return 1; };
+  app.context.clearTimeout = () => {};
+  await vm.runInContext("startCamera()", app.context);
+  vm.runInContext("stopCamera = realStopCamera; startCamera = () => { globalThis.restarts = (globalThis.restarts || 0) + 1; };", app.context);
+  observer.callback();
+  assert.equal(timer, undefined);
+  reader.clientWidth = 400;
+  reader.clientHeight = 300;
+  observer.callback();
+  await timer();
+  assert.equal(observer.disconnected, true);
+  assert.equal(app.getScanner().isScanning, false);
+  assert.equal(app.context.restarts, 1);
+});
+
+test("closing the scanner during a resize restart does not reopen it", async () => {
+  const app = createApp();
+  const reader = app.context.document.getElementById("camera-reader");
+  reader.clientWidth = 300;
+  reader.clientHeight = 225;
+  let observer;
+  let timer;
+  let release;
+  app.context.window.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observer = this; }
+    observe() {}
+    disconnect() {}
+  };
+  app.context.setTimeout = (callback) => { timer = callback; return 1; };
+  app.context.clearTimeout = () => {};
+  await vm.runInContext("startCamera()", app.context);
+  app.getScanner().stop = () => new Promise((resolve) => { release = resolve; });
+  vm.runInContext("stopCamera = realStopCamera; startCamera = () => { globalThis.restarts = (globalThis.restarts || 0) + 1; };", app.context);
+  reader.clientWidth = 400;
+  observer.callback();
+  const resizing = timer();
+  const closing = vm.runInContext("realStopCamera()", app.context);
+  release();
+  await Promise.all([resizing, closing]);
+  assert.equal(app.context.restarts, undefined);
+});
+
+test("closing the scanner while the camera starts releases it and restores the button", async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const app = createApp({ startGate: gate });
+  vm.runInContext("stopCamera = realStopCamera", app.context);
+  const starting = vm.runInContext("startCamera()", app.context);
+  app.context.document.getElementById("scanner-modal").hidden = true;
+  await vm.runInContext("stopCamera()", app.context);
+  release();
+  await starting;
+  assert.equal(app.getScanner().isScanning, false);
+  assert.equal(app.context.document.getElementById("camera-start").disabled, false);
+  assert.equal(app.context.document.getElementById("camera-start").textContent, "Open camera");
+});
+
+test("a failed camera stop reports the error and prevents restarting", async () => {
+  const app = createApp();
+  app.context.console = { warn() {}, error() {} };
+  await vm.runInContext("startCamera()", app.context);
+  app.getScanner().stop = async () => { throw new Error("camera busy"); };
+  const stopped = await vm.runInContext("realStopCamera()", app.context);
+  assert.equal(stopped, false);
+  assert.equal(app.context.document.getElementById("camera-start").disabled, true);
+  assert.match(app.context.document.getElementById("camera-message").textContent, /Reload/);
+  const scanner = app.getScanner();
+  await vm.runInContext("startCamera()", app.context);
+  assert.equal(app.getScanner(), scanner);
+});
+
+test("the camera cannot restart while a previous stop is pending", async () => {
+  const app = createApp();
+  await vm.runInContext("startCamera()", app.context);
+  const scanner = app.getScanner();
+  let release;
+  scanner.stop = () => new Promise((resolve) => { release = resolve; });
+  const stopping = vm.runInContext("realStopCamera()", app.context);
+  await vm.runInContext("startCamera()", app.context);
+  assert.equal(app.getScanner(), scanner);
+  assert.equal(app.context.document.getElementById("camera-start").disabled, true);
+  release();
+  await stopping;
+  assert.equal(app.context.document.getElementById("camera-start").disabled, false);
+});
+
+test("finishing autofocus does not re-enable the camera while it is stopping", async () => {
+  let releaseFocus;
+  const focusGate = new Promise((resolve) => { releaseFocus = resolve; });
+  const app = createApp({ capabilities: { focusMode: ["continuous"] }, focusGate });
+  const starting = vm.runInContext("startCamera()", app.context);
+  await new Promise((resolve) => setImmediate(resolve));
+  let releaseStop;
+  app.getScanner().stop = () => new Promise((resolve) => { releaseStop = resolve; });
+  app.context.document.getElementById("scanner-modal").hidden = true;
+  const stopping = vm.runInContext("realStopCamera()", app.context);
+  releaseFocus();
+  await starting;
+  assert.equal(app.context.document.getElementById("camera-start").disabled, true);
+  releaseStop();
+  await stopping;
+  assert.equal(app.context.document.getElementById("camera-start").disabled, false);
 });
 
 test("scanner viewport stays stable after the scan overlay is initialized", async () => {
@@ -127,6 +280,17 @@ test("allergy assessment does not invent a match for unavailable data", () => {
   assert.equal(assessment.possible.length, 0);
 });
 
+test("allergy assessment recognizes Swedish ingredients and trace statements", () => {
+  const app = createApp();
+  app.context.product = { ingredients: "mjölkpulver, äggvita, vetemjöl. Kan innehålla spår av jordnötter" };
+  const assessment = vm.runInContext('assessAllergens(product, ["milk", "eggs", "gluten", "peanuts"])', app.context);
+  assert.deepEqual(Array.from(assessment.possible), ["Milk", "Eggs", "Peanuts", "Gluten / wheat"]);
+  app.context.product.ingredients = "havremjölk, glutenfri havre";
+  assert.deepEqual(Array.from(vm.runInContext('assessAllergens(product, ["milk", "gluten"]).possible', app.context)), []);
+  app.context.product.ingredients = "mjo\u0308lk";
+  assert.deepEqual(Array.from(vm.runInContext('assessAllergens(product, ["milk"]).possible', app.context)), ["Milk"]);
+});
+
 test("Open Food Facts allergen and trace metadata are retained for warnings", () => {
   const app = createApp();
   app.context.product = {
@@ -145,6 +309,22 @@ test("a failed lookup tells users with allergies that safety is unknown", async 
     lookupFoodDataCentral = async () => null;`, app.context);
   await vm.runInContext('realLookupBarcode("12345678")', app.context);
   assert.match(app.context.document.getElementById("barcode-error").textContent, /safety is unknown/i);
+});
+
+test("an older barcode lookup cannot replace a newer result", async () => {
+  const app = createApp();
+  let releaseFirst;
+  app.context.firstLookup = new Promise((resolve) => { releaseFirst = resolve; });
+  vm.runInContext(`lookupOpenFoodFacts = (barcode) => barcode === "11111111"
+      ? firstLookup : Promise.resolve({ name: "Newer product" });
+    lookupFoodDataCentral = async () => null;
+    renderLookupProduct = (product) => { globalThis.renderedProduct = product.name; };`, app.context);
+  const older = vm.runInContext('realLookupBarcode("11111111")', app.context);
+  await vm.runInContext('realLookupBarcode("22222222")', app.context);
+  releaseFirst({ name: "Older product" });
+  await older;
+  assert.equal(app.context.renderedProduct, "Newer product");
+  assert.equal(vm.runInContext("activeBarcodeProduct.name", app.context), "Newer product");
 });
 
 test("scanner warns only on a match and reminds users that product data may be incomplete", () => {
@@ -170,6 +350,29 @@ test("scanner warns only on a match and reminds users that product data may be i
   vm.runInContext(`renderLookupProduct({ name: "Food", allergenTags: ["en:milk"], calories: 1, protein: 1, carbs: 1, fat: 1 });`, app.context);
   const warning = result.children.find((child) => child.className === "allergy-warning");
   assert.match(warning.children.map((child) => child.textContent).join(" "), /Declared allergens: Milk/);
+});
+
+test("barcode preview flags known Wave water even without ingredient data", () => {
+  const app = createApp();
+  function element() {
+    return {
+      children: [], textContent: "", append(...items) { this.children.push(...items); },
+      replaceChildren() { this.children = []; }, setAttribute() {}, addEventListener() {},
+      setCustomValidity() {},
+    };
+  }
+  const result = element();
+  app.context.document.getElementById = () => result;
+  app.context.document.createElement = element;
+  app.context.document.createTextNode = (text) => ({ textContent: text });
+  app.context.window.MacroTrackerProteinQuality = require("../protein-quality.js");
+  app.context.product = {
+    product_name: "Pear & Lime", brands: "Wave",
+    nutriments: { "energy-kcal_100g": 24, proteins_100g: 6, carbohydrates_100g: 0, fat_100g: 0 },
+  };
+  vm.runInContext('renderLookupProduct(productFromOpenFoodFacts({ product }, "7350160440028"))', app.context);
+  const info = result.children[0].children[0];
+  assert.ok(info.children.some((child) => /Lower-quality protein/.test(child.textContent)));
 });
 
 test("adding a scanned product opens an alert for declared and possible allergen matches", () => {

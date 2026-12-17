@@ -103,11 +103,30 @@ test("saving edited daily goals locks the form", () => {
   assert.equal(app.get("goals-fields").disabled, true);
 });
 
-test("the Goals main tab opens the goal editor and resumes sync when leaving", () => {
+test("sign-out is blocked when unsaved device changes cannot be persisted", async () => {
+  const app = createApp();
+  app.context.window.MacroMateSupabase.signOut = async () => { app.context.signedOut = true; };
+  vm.runInContext(`currentUser = { id: "user-1" }; storageWriteFailed = true;
+    saveState = () => false; globalThis.signoutMessage = "";
+    setAccountMessage = (message) => { signoutMessage = message; };`, app.context);
+  const source = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
+  const start = source.indexOf('byId("signout-button").addEventListener');
+  const end = source.indexOf("async function cloudSyncNowBeforeSignout", start);
+  vm.runInContext(source.slice(start, end), app.context);
+  await app.get("signout-button").handlers.click();
+  assert.equal(app.context.signedOut, undefined);
+  assert.match(app.context.signoutMessage, /not saved/i);
+  assert.equal(app.get("signout-button").disabled, false);
+  assert.equal(vm.runInContext("currentUser.id", app.context), "user-1");
+});
+
+function createMainTabs() {
   const app = createApp();
   const tabs = ["today", "goals", "analytics", "chatgpt"].map((name) => ({
-    dataset: { mainTab: name }, classList: { toggle() {} }, setAttribute() {},
+    dataset: { mainTab: name }, attributes: {}, classList: { toggle() {} },
+    setAttribute(name, value) { this.attributes[name] = value; },
     addEventListener(type, handler) { this[type] = handler; },
+    focus() { app.context.document.activeElement = this; },
   }));
   const panels = ["today", "goals", "analytics", "chatgpt"].map((name) => {
     const panel = app.get(`${name}-panel`);
@@ -118,11 +137,17 @@ test("the Goals main tab opens the goal editor and resumes sync when leaving", (
   app.context.document.querySelectorAll = (selector) => selector === "[data-main-tab]" ? tabs : panels;
   vm.runInContext(`resetGoalsForm = () => { globalThis.resetCalled = true; };
     renderGoalSetupForm = () => { globalThis.profileRendered = true; };
-    refreshAccountInBackground = () => { globalThis.refreshCalled = true; };`, app.context);
+    refreshAccountInBackground = () => { globalThis.refreshCalled = true; };
+    renderAnalytics = () => { globalThis.analyticsRendered = true; };`, app.context);
   const source = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
   const start = source.indexOf('document.querySelectorAll("[data-main-tab]")');
   const end = source.indexOf('document.querySelectorAll("[data-analytics-range]")', start);
   vm.runInContext(source.slice(start, end), app.context);
+  return { app, tabs, panels };
+}
+
+test("the Goals main tab opens the goal editor and resumes sync when leaving", () => {
+  const { app, tabs } = createMainTabs();
   tabs[1].click();
   assert.equal(app.get("goals-panel").hidden, false);
   assert.equal(app.get("today-panel").hidden, true);
@@ -131,6 +156,34 @@ test("the Goals main tab opens the goal editor and resumes sync when leaving", (
   tabs[0].click();
   assert.equal(app.get("goals-panel").hidden, true);
   assert.equal(app.context.refreshCalled, true);
+});
+
+test("main tab keys wrap, focus and activate tabs with their panels", () => {
+  const { app, tabs, panels } = createMainTabs();
+  function press(from, key, expected) {
+    let prevented = false;
+    tabs[from].keydown({ key, preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(app.context.document.activeElement, tabs[expected]);
+    tabs.forEach((tab, index) => {
+      assert.equal(tab.attributes["aria-selected"], String(index === expected));
+      assert.equal(tab.tabIndex, index === expected ? 0 : -1);
+      assert.equal(panels[index].hidden, index !== expected);
+    });
+  }
+  press(0, "ArrowLeft", 3);
+  press(3, "ArrowRight", 0);
+  press(0, "ArrowRight", 1);
+  assert.equal(app.context.resetCalled, true);
+  press(1, "ArrowRight", 2);
+  assert.equal(app.context.refreshCalled, true);
+  assert.equal(app.context.analyticsRendered, true);
+  press(2, "Home", 0);
+  press(0, "End", 3);
+  let prevented = false;
+  tabs[3].keydown({ key: "Tab", preventDefault() { prevented = true; } });
+  assert.equal(prevented, false);
+  assert.equal(app.context.document.activeElement, tabs[3]);
 });
 
 test("theme preferences survive initialization and legacy dark migrates safely", () => {

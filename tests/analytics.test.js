@@ -69,6 +69,20 @@ test("analytics compares average logged-day intake with goals and flags estimate
   assert.match(app.elements.get("analytics-chart").innerHTML, /120%/);
 });
 
+test("analytics includes known amino acid drinks from today and previous days", () => {
+  const app = createAnalyticsApp();
+  vm.runInContext(`const yesterday = dateFromKey(state.date);
+    yesterday.setDate(yesterday.getDate() - 1);
+    state.entries = [
+    { id: "today", date: state.date, name: "Pear & Lime", brand: "Wave",
+      barcode: "7350160440028", ingredients: "", protein: 19.8 }
+  ];
+    localPastEntries = [{ id: "yesterday", date: keyFromDate(yesterday), name: "Lemon/Lime",
+      brand: "Wave", barcode: "7350160440035", protein: 10 }];
+    renderAnalytics();`, app.context);
+  assert.match(app.elements.get("analytics-quality").innerHTML, /30 g flagged/);
+});
+
 test("lifetime analytics labels monthly averages", () => {
   const app = createAnalyticsApp();
   const today = new Date();

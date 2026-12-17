@@ -134,6 +134,34 @@ test("expired session refresh clears an invalid refresh token without throwing",
   assert.equal(stored.has("macromate.supabase.session"), false);
 });
 
+test("a delayed refresh cannot restore a session after sign-out", async () => {
+  const stored = new Map([["macromate.supabase.session", JSON.stringify({
+    access_token: "expired-access",
+    refresh_token: "refresh-token",
+    expires_at: Math.floor(Date.now() / 1000) - 1,
+  })]]);
+  let releaseRefresh;
+  const { client, requests } = createClient((url) => {
+    if (String(url).includes("grant_type=refresh_token")) {
+      return new Promise((resolve) => { releaseRefresh = resolve; });
+    }
+    return Promise.resolve(new Response(null, { status: 204 }));
+  }, { stored });
+
+  const pendingSession = client.getSession();
+  await new Promise((resolve) => setImmediate(resolve));
+  await client.signOut();
+  releaseRefresh(Response.json({
+    access_token: "refreshed-access",
+    refresh_token: "rotated-refresh",
+    expires_in: 3600,
+  }));
+
+  assert.equal(await pendingSession, null);
+  assert.equal(stored.has("macromate.supabase.session"), false);
+  assert.equal(requests.length, 2);
+});
+
 test("conditionally updates account data using its last known revision", async () => {
   const { client, requests, stored } = createClient(async () => Response.json([{ revision: "new-revision" }]));
   stored.set("macromate.supabase.session", JSON.stringify({

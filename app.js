@@ -24,6 +24,21 @@ const ALLERGENS = [
   { id: "lupin", label: "Lupin", tags: ["en:lupin"], words: /\blupin\b/i },
   { id: "sulfites", label: "Sulfites", tags: ["en:sulphur-dioxide-and-sulphites"], words: /\bsul(?:f|ph)ites?\b/i },
 ];
+const SWEDISH_ALLERGEN_WORDS = {
+  milk: /(?:^|[^\p{L}])(?:mjölk(?:protein|pulver|fett|produkter|choklad)?|vassle(?:protein|pulver)?|grädde|smör)(?=$|[^\p{L}])/iu,
+  eggs: /(?:^|[^\p{L}])(?:ägg|äggvita|äggula|äggpulver)(?=$|[^\p{L}])/iu,
+  peanuts: /(?:^|[^\p{L}])(?:jordnöt|jordnötter|jordnötssmör|jordnötsolja)(?=$|[^\p{L}])/iu,
+  nuts: /(?:^|[^\p{L}])(?:nötter|mandel|mandlar|hasselnöt(?:ter)?|valnöt(?:ter)?|cashewnöt(?:ter)?|pistaschnöt(?:ter)?)(?=$|[^\p{L}])/iu,
+  soybeans: /(?:^|[^\p{L}])(?:soja|sojabönor|sojaprotein|sojamjöl)(?=$|[^\p{L}])/iu,
+  gluten: /(?:^|[^\p{L}])(?:gluten|vete|vetemjöl|vetestärkelse|råg|rågmjöl|korn|kornmalt)(?=$|[^\p{L}])/iu,
+  fish: /(?:^|[^\p{L}])(?:fisk|lax|torsk|tonfisk|ansjovis)(?=$|[^\p{L}])/iu,
+  shellfish: /(?:^|[^\p{L}])(?:skaldjur|räka|räkor|krabba|hummer|musslor)(?=$|[^\p{L}])/iu,
+  sesame: /(?:^|[^\p{L}])(?:sesam|sesamfrön|sesamfrö)(?=$|[^\p{L}])/iu,
+  celery: /(?:^|[^\p{L}])(?:selleri|rotselleri)(?=$|[^\p{L}])/iu,
+  mustard: /(?:^|[^\p{L}])(?:senap|senapsfrön|senapsfrö)(?=$|[^\p{L}])/iu,
+  lupin: /(?:^|[^\p{L}])(?:lupin|lupinmjöl)(?=$|[^\p{L}])/iu,
+  sulfites: /(?:^|[^\p{L}])(?:sulfit|sulfiter|svaveldioxid)(?=$|[^\p{L}])/iu,
+};
 const ANALYTICS_METRICS = {
   calories: { label: "Calories", unit: "kcal" },
   protein: { label: "Protein", unit: "g" },
@@ -34,13 +49,18 @@ const initialSession = window.MacroMateSupabase.peekSession();
 let currentUser = initialSession?.user || null;
 let activeStorageKey = currentUser
   ? `${ACCOUNT_STORAGE_PREFIX}${currentUser.id}`
-  : (localStorage.getItem(GUEST_STORAGE_KEY) ? GUEST_STORAGE_KEY : STORAGE_KEY);
-const state = loadState(activeStorageKey, currentUser ? STORAGE_KEY : null);
+  : GUEST_STORAGE_KEY;
+const state = loadState(activeStorageKey);
 let activeBarcodeProduct = null;
+let barcodeLookupGeneration = 0;
 let cameraScanner = null;
 let cameraStarting = false;
+let cameraStopping = null;
 let cameraCancelled = false;
 let barcodeFound = false;
+let cameraResizeObserver = null;
+let cameraResizeTimer = null;
+let cameraStopVersion = 0;
 let cloudSyncReady = false;
 let cloudSyncTimer = null;
 let cloudSyncChain = Promise.resolve();
@@ -50,6 +70,7 @@ let syncInfo = null;
 let editCount = 0;
 let activationGeneration = 0;
 let toastTimer = null;
+let storageWriteFailed = false;
 let editingEntryId = null;
 let editingGoalProfile = false;
 let editingAllergies = false;
@@ -61,7 +82,7 @@ let summaryValid = false;
 const byId = (id) => document.getElementById(id);
 const modals = ["food-modal", "scanner-modal", "settings-modal", "allergen-alert-modal"].map(byId);
 
-function loadState(storageKey = STORAGE_KEY, fallbackKey = null) {
+function loadState(storageKey = GUEST_STORAGE_KEY, fallbackKey = null) {
   try {
     const raw = localStorage.getItem(storageKey) || (fallbackKey ? localStorage.getItem(fallbackKey) : null);
     const saved = JSON.parse(raw || "{}");
@@ -134,22 +155,34 @@ function refreshDate() {
 }
 
 function saveState() {
+  rolloverDate();
+  editCount += 1;
+  if (currentUser) {
+    syncInfo = syncInfo || { revision: null, dirty: true, importedGuestIds: [], pendingGuestIds: [] };
+    syncInfo.dirty = true;
+  }
   try {
-    rolloverDate();
-    editCount += 1;
     const serialized = serializedState();
     localStorage.setItem(activeStorageKey, serialized);
-    localStorage.setItem(STORAGE_KEY, serialized);
-    if (!currentUser) localStorage.setItem(GUEST_STORAGE_KEY, serialized);
-    else {
-      syncInfo = syncInfo || { revision: null, dirty: true, importedGuestIds: [], pendingGuestIds: [] };
-      syncInfo.dirty = true;
-      persistSyncInfo();
-      scheduleAccountSync();
-    }
+    if (!currentUser && activeStorageKey !== GUEST_STORAGE_KEY) localStorage.setItem(GUEST_STORAGE_KEY, serialized);
+    if (currentUser) persistSyncInfo();
+    const warning = byId("storage-error");
+    if (warning) warning.hidden = true;
+    storageWriteFailed = false;
+    return true;
   } catch (error) {
     console.error("Could not save food log:", error);
-    showToast("Couldn't save your changes on this device.");
+    storageWriteFailed = true;
+    const message = "Couldn't save changes on this device. They may be lost if you close or reload this tab.";
+    const warning = byId("storage-error");
+    if (warning) {
+      warning.textContent = message;
+      warning.hidden = false;
+    }
+    showToast(message);
+    return false;
+  } finally {
+    if (currentUser) scheduleAccountSync();
   }
 }
 
@@ -243,6 +276,11 @@ function goalsProfileSnapshot() {
 // unless they were changed locally since the last sync.
 function mergeRemoteData(remoteData) {
   const remoteEntries = remoteData.entries || [];
+  if (hasEntryConflicts(remoteEntries, [
+    ...localPastEntries,
+    ...cloudPastEntries,
+    ...state.entries,
+  ])) return false;
   if (syncInfo.base && syncInfo.base === goalsProfileSnapshot()) {
     state.goals = { ...DEFAULT_GOALS, ...(remoteData.goals || {}) };
     state.profile = remoteData.profile || null;
@@ -251,6 +289,15 @@ function mergeRemoteData(remoteData) {
   cloudPastEntries = mergeEntries(remoteEntries.filter((entry) => entry.date !== state.date), cloudPastEntries);
   localPastEntries = cloudPastEntries;
   syncInfo.revision = remoteData.revision || null;
+  return true;
+}
+
+function hasEntryConflicts(remoteEntries, localEntries) {
+  const localById = new Map(localEntries.filter((entry) => entry?.id).map((entry) => [entry.id, entry]));
+  return remoteEntries.some((entry) => {
+    if (!entry?.id || !localById.has(entry.id)) return false;
+    return JSON.stringify(entry) !== JSON.stringify(localById.get(entry.id));
+  });
 }
 
 async function syncAccountNow(retryOnConflict = true) {
@@ -258,14 +305,16 @@ async function syncAccountNow(retryOnConflict = true) {
   if (!currentUser || !cloudSyncReady || !syncInfo?.dirty) return;
   const userId = currentUser.id;
   const snapshot = JSON.stringify(state);
+  const snapshotState = JSON.parse(snapshot);
+  const pastEntriesSnapshot = JSON.parse(JSON.stringify(cloudPastEntries));
   const baseSnapshot = goalsProfileSnapshot();
   const revision = crypto.randomUUID();
   try {
     await window.MacroMateSupabase.saveUserData({
       user_id: userId,
-      goals: state.goals,
-      entries: [...cloudPastEntries, ...state.entries],
-      profile: state.profile,
+      goals: snapshotState.goals,
+      entries: [...pastEntriesSnapshot, ...snapshotState.entries],
+      profile: snapshotState.profile,
       revision,
       updated_at: new Date().toISOString(),
     }, syncInfo.revision);
@@ -273,8 +322,11 @@ async function syncAccountNow(retryOnConflict = true) {
     if (!retryOnConflict || !error.message.startsWith("Sync conflict:")) throw error;
     const remoteData = await window.MacroMateSupabase.getUserData(userId);
     if (currentUser?.id !== userId) return;
-    if (remoteData) mergeRemoteData(remoteData);
-    else syncInfo.revision = null;
+    if (remoteData) {
+      if (!mergeRemoteData(remoteData)) {
+        throw new Error("Sync conflict: the same food entry changed on another device. Your local changes are preserved here; sync is paused.");
+      }
+    } else syncInfo.revision = null;
     persistActiveState();
     persistSyncInfo();
     render();
@@ -328,7 +380,6 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
   const activation = ++activationGeneration;
   if (!bootstrap && !currentUser && guestData) {
     localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(guestData));
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(guestData));
   }
   if (!user.created_at && typeof window.MacroMateSupabase.getCurrentUser === "function") {
     // Charts start on the account creation day, so every device needs the same value.
@@ -379,6 +430,7 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
   }
 
   if (activation !== activationGeneration) return false;
+  const diverged = Boolean(remoteData) && syncInfo.dirty && syncInfo.revision !== remoteData.revision;
   if (editCount !== activationEditCount) {
     if (editCount === activationEditCount && accountCacheExists) applyState(accountCache);
     render();
@@ -386,12 +438,29 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
     byId("sync-status").textContent = "Sync paused to protect your local changes.";
     return false;
   }
-  const diverged = Boolean(remoteData) && syncInfo.dirty && syncInfo.revision !== remoteData.revision;
+  const remoteEntries = remoteData?.entries || [];
+  const dirtyCacheConflict = diverged && accountCacheExists && syncInfo.dirty
+    && hasEntryConflicts(remoteEntries, [...accountCache.entries, ...localPastEntries]);
+  const guestConflict = hasEntryConflicts(remoteEntries, guestEntries);
+  if (dirtyCacheConflict || guestConflict) {
+    if (accountCacheExists && syncInfo.dirty) applyState(accountCache);
+    else if (!bootstrap && guestData) applyState(guestData);
+    syncInfo.pendingGuestIds = [...new Set([...syncInfo.pendingGuestIds, ...guestEntries.map((entry) => entry.id)])];
+    syncInfo.dirty = syncInfo.dirty || guestEntries.length > 0;
+    cloudSyncReady = false;
+    render();
+    persistActiveState();
+    persistSyncInfo();
+    renderGoalSetupForm();
+    setAccountMessage("An account entry conflicts with local food data. Your changes are preserved here; sync is paused to avoid overwriting either version.", true);
+    byId("sync-status").textContent = "Sync paused to protect changed food entries.";
+    return false;
+  }
   const remotePastEntries = (remoteData?.entries || []).filter((entry) => entry.date !== state.date);
   cloudPastEntries = syncInfo.dirty ? mergeEntries(remotePastEntries, localPastEntries) : remotePastEntries;
   cloudPastEntries = mergeEntries(cloudPastEntries, guestEntries.filter((entry) => entry.date !== state.date));
   localPastEntries = cloudPastEntries;
-  if (!bootstrap && guestData) {
+  if (!bootstrap && guestData && !(accountCacheExists && syncInfo.dirty)) {
     const remoteGoals = remoteData?.goals && Object.keys(remoteData.goals).length > 0
       ? remoteData.goals
       : guestData.goals;
@@ -411,7 +480,17 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
     if (remoteData && !guestData) syncInfo.base = goalsProfileSnapshot();
   }
   state.entries = mergeEntries(state.entries, guestEntries.filter((entry) => entry.date === state.date));
-  if (diverged) mergeRemoteData(remoteData);
+  if (diverged && !mergeRemoteData(remoteData)) {
+    cloudSyncReady = false;
+    syncInfo.dirty = true;
+    render();
+    persistActiveState();
+    persistSyncInfo();
+    renderGoalSetupForm();
+    setAccountMessage("An account entry also changed on another device. Your local changes are preserved here; sync is paused to avoid overwriting either version.", true);
+    byId("sync-status").textContent = "Sync paused to protect changed food entries.";
+    return false;
+  }
   syncInfo.revision = remoteData?.revision || null;
   syncInfo.pendingGuestIds.push(...guestEntries.map((entry) => entry.id));
   syncInfo.dirty = syncInfo.dirty || !remoteData || guestEntries.length > 0;
@@ -443,7 +522,6 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
 function persistActiveState() {
   const serialized = serializedState();
   localStorage.setItem(activeStorageKey, serialized);
-  localStorage.setItem(STORAGE_KEY, serialized);
 }
 
 function setTheme(theme) {
@@ -850,6 +928,7 @@ function renderAnalytics() {
       name: entry.name,
       brand: entry.brand,
       ingredients: entry.ingredients,
+      barcode: entry.barcode,
       override: entry.proteinQualityOverride,
     });
     return sum + (estimate.quality === "low" ? Number(entry.protein) || 0 : 0);
@@ -958,6 +1037,7 @@ function render() {
       name: entry.name,
       brand: entry.brand,
       ingredients: entry.ingredients,
+      barcode: entry.barcode,
       override: entry.proteinQualityOverride,
     });
     return sum + (estimate.quality === "low" ? Number(entry.protein) || 0 : 0);
@@ -1001,6 +1081,7 @@ function render() {
       name: entry.name,
       brand: entry.brand,
       ingredients: entry.ingredients,
+      barcode: entry.barcode,
       override: entry.proteinQualityOverride,
     });
     const selections = Array.isArray(state.profile?.allergies) ? state.profile.allergies : [];
@@ -1058,7 +1139,7 @@ function resetGoalsForm() {
 function assessAllergens(product, selections) {
   const tags = Array.isArray(product.allergenTags) ? product.allergenTags : [];
   const traces = Array.isArray(product.traceTags) ? product.traceTags : [];
-  const ingredients = typeof product.ingredients === "string" ? product.ingredients : "";
+  const ingredients = typeof product.ingredients === "string" ? product.ingredients.normalize("NFC") : "";
   const traceStart = ingredients.search(/\b(may contain|might contain|traces? of|shared (?:equipment|facility))\b/i);
   const ingredientText = traceStart < 0 ? ingredients : ingredients.slice(0, traceStart);
   const traceText = traceStart < 0 ? "" : ingredients.slice(traceStart);
@@ -1068,7 +1149,7 @@ function assessAllergens(product, selections) {
     if (!selections.includes(allergen.id)) continue;
     if (allergen.tags.some((tag) => tags.includes(tag))) declared.push(allergen.label);
     else if (allergen.tags.some((tag) => traces.includes(tag)) || allergen.words.test(traceText)
-      || allergen.words.test(ingredientText)) possible.push(allergen.label);
+      || allergen.words.test(ingredientText) || SWEDISH_ALLERGEN_WORDS[allergen.id]?.test(ingredients)) possible.push(allergen.label);
   }
   return { declared, possible };
 }
@@ -1112,8 +1193,9 @@ function addEntry(product, amount) {
     carbs: product.carbs * ratio,
     fat: product.fat * ratio,
   });
-  saveState();
+  const saved = saveState();
   render();
+  return saved;
 }
 
 function openAddFoodForm() {
@@ -1350,11 +1432,11 @@ function renderLookupProduct(product) {
       amountInput.reportValidity();
       return;
     }
-    addEntry(product, amount);
+    const saved = addEntry(product, amount);
     closeModal(byId("scanner-modal"));
     byId("barcode-input").value = "";
     result.hidden = true;
-    showToast(`${product.name} added to today's log.`);
+    if (saved) showToast(`${product.name} added to today's log.`);
     showAddedAllergenAlert(product);
   });
   actions.append(amountInput, addButton);
@@ -1363,6 +1445,7 @@ function renderLookupProduct(product) {
 }
 
 async function lookupBarcode(barcode, alternateBarcode = null) {
+  const generation = ++barcodeLookupGeneration;
   const error = byId("barcode-error");
   const result = byId("lookup-result");
   error.textContent = "";
@@ -1372,6 +1455,7 @@ async function lookupBarcode(barcode, alternateBarcode = null) {
   submit.disabled = true;
   submit.textContent = "Looking up…";
   const unavailableSources = [];
+  let product = null;
   try {
     for (const [source, lookup] of [
       ["Open Food Facts", lookupOpenFoodFacts],
@@ -1379,15 +1463,18 @@ async function lookupBarcode(barcode, alternateBarcode = null) {
     ]) {
       try {
         for (const candidate of [barcode, alternateBarcode].filter(Boolean)) {
-          activeBarcodeProduct = await lookup(candidate);
-          if (activeBarcodeProduct) break;
+          product = await lookup(candidate);
+          if (generation !== barcodeLookupGeneration) return;
+          if (product) break;
         }
-        if (activeBarcodeProduct) break;
+        if (product) break;
       } catch (caught) {
+        if (generation !== barcodeLookupGeneration) return;
         console.error(`${source} lookup failed:`, caught);
         unavailableSources.push(source);
       }
     }
+    activeBarcodeProduct = product;
     if (activeBarcodeProduct) {
       renderLookupProduct(activeBarcodeProduct);
     } else if (unavailableSources.length === 2) {
@@ -1401,15 +1488,17 @@ async function lookupBarcode(barcode, alternateBarcode = null) {
       error.textContent += " Allergen safety is unknown; check the package.";
     }
   } finally {
-    submit.disabled = false;
-    submit.textContent = "Look up";
+    if (generation === barcodeLookupGeneration) {
+      submit.disabled = false;
+      submit.textContent = "Look up";
+    }
   }
 }
 
 async function startCamera() {
   const message = byId("camera-message");
   const button = byId("camera-start");
-  if (cameraStarting) return;
+  if (cameraStarting || cameraStopping || cameraScanner) return;
   if (!window.Html5Qrcode || !window.Html5QrcodeSupportedFormats) {
     message.textContent = "The scanner couldn't load. Check your internet connection or enter the barcode below.";
     showToast("Couldn't load the barcode scanner. You can enter the barcode instead.");
@@ -1435,6 +1524,7 @@ async function startCamera() {
       verbose: false,
     });
     byId("camera-placeholder").hidden = true;
+    byId("camera-frame").classList.add("is-active");
     await cameraScanner.start(
       { facingMode: "environment" },
       {
@@ -1443,7 +1533,6 @@ async function startCamera() {
           width: Math.floor(width * 0.9),
           height: Math.min(180, Math.floor(height * 0.6)),
         }),
-        aspectRatio: 1.333333,
         rememberLastUsedCamera: false,
       },
       (decodedText, result) => {
@@ -1463,7 +1552,20 @@ async function startCamera() {
       await stopCamera();
       return;
     }
+    const scanner = cameraScanner;
+    if (typeof scanner.getRunningTrackCapabilities === "function" && typeof scanner.applyVideoConstraints === "function") {
+      try {
+        const capabilities = scanner.getRunningTrackCapabilities();
+        if (capabilities?.focusMode?.includes("continuous")) {
+          await scanner.applyVideoConstraints({ advanced: [{ focusMode: "continuous" }] });
+        }
+      } catch (error) {
+        console.warn("Continuous autofocus is unavailable; using the camera's default focus:", error);
+      }
+    }
+    if (cameraCancelled || scanner !== cameraScanner || byId("scanner-modal").hidden) return;
     button.textContent = "Camera on — hold barcode in view";
+    observeCameraSize(scanner);
   } catch (error) {
     console.error("Could not start barcode camera:", error);
     message.textContent = error.name === "NotAllowedError" || error.name === "PermissionDeniedError"
@@ -1475,27 +1577,73 @@ async function startCamera() {
     await stopCamera();
   } finally {
     cameraStarting = false;
+    if (cameraCancelled && !cameraScanner && !cameraStopping) {
+      button.disabled = false;
+      button.textContent = "Open camera";
+    }
   }
 }
 
+function observeCameraSize(scanner) {
+  if (!window.ResizeObserver) return;
+  const reader = byId("camera-reader");
+  let width = reader.clientWidth;
+  let height = reader.clientHeight;
+  cameraResizeObserver = new window.ResizeObserver(() => {
+    const nextWidth = reader.clientWidth;
+    const nextHeight = reader.clientHeight;
+    if (!nextWidth || !nextHeight || (width === nextWidth && height === nextHeight)) return;
+    width = nextWidth;
+    height = nextHeight;
+    clearTimeout(cameraResizeTimer);
+    cameraResizeTimer = setTimeout(async () => {
+      if (cameraScanner !== scanner || cameraStarting || byId("scanner-modal").hidden) return;
+      const expectedVersion = cameraStopVersion + 1;
+      const stopped = await stopCamera();
+      if (stopped && cameraStopVersion === expectedVersion && !byId("scanner-modal").hidden) startCamera();
+    }, 300);
+  });
+  cameraResizeObserver.observe(reader);
+}
+
 async function stopCamera() {
+  cameraStopVersion += 1;
   cameraCancelled = true;
+  clearTimeout(cameraResizeTimer);
+  cameraResizeTimer = null;
+  cameraResizeObserver?.disconnect();
+  cameraResizeObserver = null;
+  if (cameraStopping) return cameraStopping;
+  byId("camera-start").disabled = true;
+  let stopped = true;
   if (cameraScanner) {
     const scanner = cameraScanner;
     if (scanner.isScanning || !cameraStarting) {
       cameraScanner = null;
-      try {
-        if (scanner.isScanning) await scanner.stop();
-        scanner.clear();
-      } catch (error) {
-        console.error("Could not stop barcode camera cleanly:", error);
-      }
+      cameraStopping = (async () => {
+        try {
+          if (scanner.isScanning) await scanner.stop();
+          scanner.clear();
+          return true;
+        } catch (error) {
+          console.error("Could not stop barcode camera cleanly:", error);
+          cameraScanner = scanner;
+          byId("camera-message").textContent = "Couldn't stop the camera. Reload the page before trying again.";
+          return false;
+        }
+      })();
+      stopped = await cameraStopping;
+      cameraStopping = null;
     }
   }
   byId("camera-placeholder").hidden = false;
-  byId("camera-frame").style.aspectRatio = "";
-  byId("camera-start").disabled = cameraStarting;
+  byId("camera-frame").classList.remove("is-active");
+  if (stopped && byId("camera-message").textContent === "Camera is shutting down. Please wait.") {
+    byId("camera-message").textContent = "Your camera is ready when you are.";
+  }
+  byId("camera-start").disabled = cameraStarting || !stopped;
   if (!cameraStarting) byId("camera-start").textContent = "Open camera";
+  return stopped;
 }
 
 byId("add-food-button").addEventListener("click", openAddFoodForm);
@@ -1523,7 +1671,11 @@ if (new URL(window.location.href).searchParams.has("macrotracker-refresh")) {
 byId("scan-button").addEventListener("click", () => {
   resetFormError("barcode-error");
   byId("lookup-result").hidden = true;
-  byId("camera-message").textContent = "Your camera is ready when you are.";
+  byId("camera-message").textContent = cameraStopping
+    ? "Camera is shutting down. Please wait."
+    : cameraScanner && !cameraStarting
+      ? "Couldn't stop the camera. Reload the page before trying again."
+      : "Your camera is ready when you are.";
   showModal(byId("scanner-modal"));
 });
 
@@ -1582,12 +1734,12 @@ byId("allergy-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const selections = [...byId("allergy-options").querySelectorAll('input:checked')].map((input) => input.value);
   state.profile = { ...state.profile, allergies: selections };
-  saveState();
+  const saved = saveState();
   editingAllergies = false;
   renderAllergySettings();
   render();
   if (activeBarcodeProduct && !byId("lookup-result").hidden) renderLookupProduct(activeBarcodeProduct);
-  showToast("Allergies saved.");
+  if (saved) showToast("Allergies saved.");
 });
 
 byId("change-weight").addEventListener("click", () => {
@@ -1615,11 +1767,11 @@ byId("weight-form").addEventListener("submit", (event) => {
   profile.calculatedAge = profile.age;
   state.profile = profile;
   state.goals = goals;
-  saveState();
+  const saved = saveState();
   render();
   resetGoalsForm();
   renderGoalSetupForm();
-  showToast("Weight and estimated goals updated.");
+  if (saved) showToast("Weight and estimated goals updated.");
 });
 
 document.querySelectorAll("[data-close]").forEach((button) => {
@@ -1662,16 +1814,16 @@ byId("food-form").addEventListener("submit", (event) => {
       return;
     }
     Object.assign(entry, updateFoodEntry(entry, product, amount));
-    saveState();
+    const saved = saveState();
     render();
     editingEntryId = null;
     closeModal(byId("food-modal"));
-    showToast(`${name} updated.`);
+    if (saved) showToast(`${name} updated.`);
     return;
   }
-  addEntry(product, amount);
+  const saved = addEntry(product, amount);
   closeModal(byId("food-modal"));
-  showToast(`${name} added to today's log.`);
+  if (saved) showToast(`${name} added to today's log.`);
   showAddedAllergenAlert(product);
 });
 
@@ -1691,10 +1843,10 @@ byId("goals-form").addEventListener("submit", (event) => {
   const goals = Object.fromEntries(["calories", ...MACROS].map((key) => [key, Number(form.elements[key].value)]));
   if (Object.values(goals).some((goal) => !Number.isFinite(goal) || goal <= 0)) return;
   state.goals = goals;
-  saveState();
+  const saved = saveState();
   render();
   resetGoalsForm();
-  showToast("Daily goals updated.");
+  if (saved) showToast("Daily goals updated.");
 });
 
 byId("account-auth-form").addEventListener("submit", async (event) => {
@@ -1845,6 +1997,10 @@ byId("signout-button").addEventListener("click", async () => {
   const button = byId("signout-button");
   button.disabled = true;
   try {
+    if (storageWriteFailed && !saveState()) {
+      setAccountMessage("Your latest changes are not saved on this device. Download device data and free storage before signing out.", true);
+      return;
+    }
     activationGeneration += 1;
     clearTimeout(cloudSyncTimer);
     if (cloudSyncReady) {
@@ -1859,7 +2015,7 @@ byId("signout-button").addEventListener("click", async () => {
     cloudSyncReady = false;
     syncInfo = null;
     cloudPastEntries = [];
-    activeStorageKey = localStorage.getItem(GUEST_STORAGE_KEY) ? GUEST_STORAGE_KEY : STORAGE_KEY;
+    activeStorageKey = GUEST_STORAGE_KEY;
     localPastEntries = loadPastEntries(activeStorageKey);
     applyState(loadState(activeStorageKey));
     render();
@@ -1916,19 +2072,21 @@ byId("goal-setup-form").addEventListener("submit", (event) => {
   state.profile = profile;
   state.goals = goals;
   editingGoalProfile = false;
-  saveState();
+  const saved = saveState();
   render();
   renderGoalSetupForm();
-  showToast("Estimated goals saved. You can edit them any time.");
-  setAccountMessage("Your estimated goals are ready. Review them in the Goals tab.", false);
+  if (saved) {
+    showToast("Estimated goals saved. You can edit them any time.");
+    setAccountMessage("Your estimated goals are ready. Review them in the Goals tab.", false);
+  }
 });
 
 byId("skip-goal-setup").addEventListener("click", () => {
   editingGoalProfile = false;
   state.profile = { ...state.profile, goalSetupSkipped: true };
-  saveState();
+  const saved = saveState();
   renderGoalSetupForm();
-  showToast("You can personalize your goals later.");
+  if (saved) showToast("You can personalize your goals later.");
 });
 
 byId("food-list").addEventListener("click", (event) => {
@@ -1941,9 +2099,9 @@ byId("food-list").addEventListener("click", (event) => {
   }
   rolloverDate();
   state.entries = state.entries.filter((entry) => entry.id !== button.dataset.entryId);
-  saveState();
+  const saved = saveState();
   render();
-  showToast("Food removed from today's log.");
+  if (saved) showToast("Food removed from today's log.");
 });
 
 byId("goal-profile-change").addEventListener("click", () => {
@@ -1986,6 +2144,18 @@ document.querySelectorAll("[data-main-tab]").forEach((tab) => {
     }
     if (selected === "analytics") renderAnalytics();
     if (selected === "chatgpt" && summaryScope) refreshChatGPTSummary();
+  });
+  tab.addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const tabs = [...document.querySelectorAll("[data-main-tab]")];
+    const currentIndex = tabs.indexOf(tab);
+    const nextIndex = event.key === "Home" ? 0
+      : event.key === "End" ? tabs.length - 1
+      : (currentIndex + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    const next = tabs[nextIndex];
+    next.focus();
+    next.click();
   });
 });
 

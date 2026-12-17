@@ -111,6 +111,35 @@ test("protein quality is not shown for foods with no protein", () => {
   assert.doesNotMatch(html, /protein quality unverified|lower-quality estimate/);
 });
 
+test("existing logged Wave water displays its barcode-based protein estimate", () => {
+  const elements = new Map();
+  const element = () => ({
+    style: {}, setAttribute() {},
+    replaceChildren(...children) { this.children = children; },
+    querySelector() { return { textContent: "" }; },
+  });
+  const context = vm.createContext({
+    window: { MacroMateSupabase: { peekSession: () => null }, MacroTrackerProteinQuality: proteinQuality },
+    localStorage: { getItem: () => null },
+    document: {
+      getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
+      createElement: element,
+    },
+    Date, Intl, console, setTimeout, clearTimeout,
+  });
+  const source = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
+  vm.runInContext(source.slice(0, source.indexOf('byId("add-food-button").addEventListener')), context);
+  vm.runInContext(`state.entries = [
+    { id: "1", date: state.date, name: "Pear & Lime", brand: "Wave", barcode: "7350160440028",
+      ingredients: "", amount: 330, calories: 79.2, protein: 19.8, carbs: 0, fat: 0 }
+  ]; render();`, context);
+  assert.match(elements.get("food-list").children[0].innerHTML, /lower-quality estimate/);
+  assert.match(elements.get("protein-quality-summary").textContent, /20 g estimated lower-quality/);
+  vm.runInContext(`state.entries[0] = { ...state.entries[0], name: "Lemon/Lime", barcode: "7350160440035" }; render();`, context);
+  assert.match(elements.get("food-list").children[0].innerHTML, /lower-quality estimate/);
+  assert.match(elements.get("protein-quality-summary").textContent, /20 g estimated lower-quality/);
+});
+
 test("daily pace markers align to the expected position on all macro bars", () => {
   const elements = new Map();
   const element = () => ({

@@ -148,3 +148,36 @@ test("adding a manual food opens an allergen alert only for matching ingredients
   app.form.handlers.submit({ preventDefault() {}, currentTarget: app.form });
   assert.equal(app.context.shown.length, 1);
 });
+
+test("a storage failure is not replaced by a success message when adding food", () => {
+  const app = createApp();
+  app.context.crypto = require("node:crypto").webcrypto;
+  app.context.console = { error() {} };
+  app.context.localStorage.setItem = () => { throw new Error("storage full"); };
+  vm.runInContext(`render = () => {}; closeModal = () => {}; showAddedAllergenAlert = () => {};
+    globalThis.messages = []; showToast = (message) => messages.push(message);`, app.context);
+  const start = app.source.indexOf('byId("food-form").addEventListener("submit"');
+  const end = app.source.indexOf('byId("barcode-form").addEventListener', start);
+  vm.runInContext(app.source.slice(start, end), app.context);
+  app.form.values = { name: "Food", amount: "100", calories: "1", protein: "1", carbs: "1", fat: "1" };
+  app.form.handlers.submit({ preventDefault() {}, currentTarget: app.form });
+  assert.equal(app.context.messages.length, 1);
+  assert.match(app.context.messages[0], /couldn't save/i);
+  assert.equal(app.elements.get("storage-error").hidden, false);
+  assert.equal(vm.runInContext("state.entries.length", app.context), 1);
+  app.context.localStorage.setItem = () => {};
+  assert.equal(vm.runInContext("saveState()", app.context), true);
+  assert.equal(app.elements.get("storage-error").hidden, true);
+});
+
+test("storage failure still marks account changes dirty and schedules sync", () => {
+  const app = createApp();
+  app.context.console = { error() {} };
+  app.context.localStorage.setItem = () => { throw new Error("storage full"); };
+  vm.runInContext(`currentUser = { id: "user-1" }; syncInfo = null;
+    showToast = () => {}; globalThis.syncScheduled = false;
+    scheduleAccountSync = () => { syncScheduled = true; };`, app.context);
+  assert.equal(vm.runInContext("saveState()", app.context), false);
+  assert.equal(vm.runInContext("syncInfo.dirty", app.context), true);
+  assert.equal(app.context.syncScheduled, true);
+});
