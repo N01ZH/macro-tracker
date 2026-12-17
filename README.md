@@ -2,7 +2,7 @@
 
 A responsive daily food and macro tracker. Add or edit food manually, look up a packaged product by barcode, review week/month/lifetime nutrition charts, and track estimated protein quality. Guest data stays in the browser; signed-in users can sync food logs and goals with Supabase.
 
-Choose **Black & orange** or **Girly Pop** in Settings for decorative side artwork, a header dragon and a subtle background pattern. The arm beside the heading is red below today's calorie goal and green when it is reached. The screen also glows when the goal is reached; both reset when the total falls below the goal or a new day starts.
+Choose **Classic black** for the original black-and-orange look without the background artwork or header dragon, or choose **Black & orange** or **Girly Pop** for decorative artwork. All themes keep the footer arm and the arm beside the heading, which is red below today's calorie goal and green when it is reached. The screen also glows when the goal is reached; both reset when the total falls below the goal or a new day starts.
 
 ## Run locally
 

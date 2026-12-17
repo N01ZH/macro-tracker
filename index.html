@@ -7,15 +7,15 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261217-40">
-    <script src="supabase-config.js?v=20261217-40" defer></script>
-    <script src="username-utils.js?v=20261217-40" defer></script>
-    <script src="supabase-client.js?v=20261217-40" defer></script>
-    <script src="goal-targets.js?v=20261217-40" defer></script>
-    <script src="protein-quality.js?v=20261217-40" defer></script>
-    <script src="food-data-central.js?v=20261217-40" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261217-40" defer></script>
-    <script src="app.js?v=20261217-40" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261217-41">
+    <script src="supabase-config.js?v=20261217-41" defer></script>
+    <script src="username-utils.js?v=20261217-41" defer></script>
+    <script src="supabase-client.js?v=20261217-41" defer></script>
+    <script src="goal-targets.js?v=20261217-41" defer></script>
+    <script src="protein-quality.js?v=20261217-41" defer></script>
+    <script src="food-data-central.js?v=20261217-41" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261217-41" defer></script>
+    <script src="app.js?v=20261217-41" defer></script>
   </head>
   <body>
     <div class="black-pattern theme-art" aria-hidden="true">
@@ -288,19 +288,6 @@
               <p>Set up an estimate once. Your age is calculated from your birthdate; you can change your details later.</p>
             </div>
             <div class="goal-profile-summary" id="goal-profile-summary" hidden></div>
-            <div id="weight-section" class="weight-section" hidden>
-              <strong>Weight: <span id="current-weight"></span> kg</strong>
-              <button class="text-button" id="change-weight" type="button">Change weight</button>
-              <form id="weight-form" hidden>
-                <label>Weight (kg)<input name="weightKg" type="number" min="30" max="350" step="0.1" required></label>
-                <p class="form-note">Saving recalculates estimated goals and replaces manual targets.</p>
-                <p class="form-error" id="weight-error" role="alert"></p>
-                <div class="account-actions">
-                  <button class="button button-primary" type="submit">Save weight</button>
-                  <button class="button button-secondary" id="cancel-weight" type="button">Cancel</button>
-                </div>
-              </form>
-            </div>
             <button class="text-button goal-profile-change" id="goal-profile-change" type="button" hidden>Change profile details</button>
             <button class="button button-secondary button-wide" id="goal-setup-open" type="button" hidden>Personalize your goals</button>
             <form id="goal-setup-form">
@@ -350,6 +337,19 @@
               </div>
             </form>
           </section>
+          <div id="weight-section" class="weight-section" hidden>
+            <strong>Weight: <span id="current-weight"></span> kg</strong>
+            <button class="text-button" id="change-weight" type="button">Change weight</button>
+            <form id="weight-form" hidden>
+              <label>Weight (kg)<input name="weightKg" type="number" min="30" max="350" step="0.1" required></label>
+              <p class="form-note">Saving recalculates estimated goals and replaces manual targets.</p>
+              <p class="form-error" id="weight-error" role="alert"></p>
+              <div class="account-actions">
+                <button class="button button-primary" type="submit">Save weight</button>
+                <button class="button button-secondary" id="cancel-weight" type="button">Cancel</button>
+              </div>
+            </form>
+          </div>
           <form id="goals-form">
             <h3 class="daily-goals-title">Daily goals</h3>
             <div class="goals-summary" id="goals-summary" aria-label="Daily goals">
@@ -583,6 +583,7 @@
         <div class="settings-panel" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" data-settings-panel="appearance">
           <fieldset class="theme-choices" id="theme-choices">
             <legend>Appearance</legend>
+            <label class="theme-choice"><input id="theme-plain" type="radio" name="theme" value="plain"><span>Classic black</span></label>
             <label class="theme-choice"><input id="theme-light" type="radio" name="theme" value="light"><span>Black &amp; orange</span></label>
             <label class="theme-choice"><input id="theme-girly" type="radio" name="theme" value="girly"><span>Girly Pop</span></label>
           </fieldset>

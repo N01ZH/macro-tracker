@@ -668,10 +668,10 @@ function persistActiveState() {
 }
 
 function setTheme(theme) {
-  if (!["light", "girly"].includes(theme)) theme = "light";
+  if (!["light", "girly", "plain"].includes(theme)) theme = "light";
   document.documentElement.dataset.theme = theme;
   localStorage.setItem(THEME_STORAGE_KEY, theme);
-  document.querySelector('meta[name="theme-color"]').content = { light: "#111110", girly: "#fff5fb" }[theme];
+  document.querySelector('meta[name="theme-color"]').content = { light: "#111110", girly: "#fff5fb", plain: "#111110" }[theme];
   document.querySelectorAll('input[name="theme"]').forEach((input) => { input.checked = input.value === theme; });
 }
 
@@ -2066,7 +2066,7 @@ async function stopCamera() {
 
 byId("add-food-button").addEventListener("click", openAddFoodForm);
 
-if (["theme-choices", "theme-light", "theme-girly", "goal-glow", "goal-arm", "goal-arm-under", "goal-arm-met", "account-signed-in-actions", "profile-form", "profile-country",
+if (["theme-choices", "theme-plain", "theme-light", "theme-girly", "goal-glow", "goal-arm", "goal-arm-under", "goal-arm-met", "account-signed-in-actions", "profile-form", "profile-country",
   "food-mode-choices", "food-mode-search", "food-mode-custom", "food-name-fields", "food-custom-details", "food-nutrition-fields",
   "country-summary", "country-suggestions", "change-country", "cancel-country", "goals-summary", "allergy-summary",
   "summary-calories", "summary-protein", "summary-carbs", "summary-fat",

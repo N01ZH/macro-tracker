@@ -67,8 +67,8 @@ test("all local application styles and scripts have a common cache version", () 
 test("the HTML supplies mutually exclusive theme controls required by the app", () => {
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   const inputs = [...html.matchAll(/<input\b[^>]*name="theme"[^>]*>/g)].map((match) => match[0]);
-  assert.equal(inputs.length, 2);
-  for (const [id, value] of [["theme-light", "light"], ["theme-girly", "girly"]]) {
+  assert.equal(inputs.length, 3);
+  for (const [id, value] of [["theme-plain", "plain"], ["theme-light", "light"], ["theme-girly", "girly"]]) {
     assert.ok(inputs.some((input) => input.includes(`id="${id}"`) && input.includes('type="radio"') && input.includes(`value="${value}"`)));
   }
   assert.doesNotMatch(html, /Extra dark/);
@@ -108,6 +108,7 @@ test("main tabs have introductions and personalization precedes daily goals", ()
   }
   const goals = html.slice(html.indexOf('id="goals-panel"'), html.indexOf('id="analytics-panel"'));
   assert.ok(goals.indexOf('id="goal-setup-form"') < goals.indexOf('id="goals-summary"'));
+  assert.match(goals, /<\/section>\s*<div id="weight-section" class="weight-section" hidden>/);
 });
 
 test("footer presents the support address and a decorative bicep", () => {

@@ -11,7 +11,7 @@ function createApp() {
   const elements = new Map();
   const stored = new Map();
   const themeColor = { content: "" };
-  const themes = ["light", "girly"].map((value) => ({ value, checked: false }));
+  const themes = ["light", "girly", "plain"].map((value) => ({ value, checked: false }));
   const allergies = ["milk", "peanuts"].map((value) => ({ value, checked: false }));
   const element = () => ({
     hidden: false, disabled: false, textContent: "", value: "", handlers: {}, children: [],
@@ -306,7 +306,7 @@ test("main tab keys wrap, focus and activate tabs with their panels", () => {
 
 test("theme preferences survive initialization and removed themes migrate safely", () => {
   const app = createApp();
-  for (const theme of ["light", "dark", "gray", "girly"]) {
+  for (const theme of ["light", "dark", "gray", "girly", "plain"]) {
     app.stored.set("macromate.theme", theme);
     vm.runInContext("initializeTheme()", app.context);
     const expected = ["dark", "gray"].includes(theme) ? "light" : theme;
