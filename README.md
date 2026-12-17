@@ -63,6 +63,8 @@ Daily goals are read-only until **Change daily goals** is selected. A saved prof
 
 Nutrition analytics compare logged days with the current goals. The weekly view covers the last seven days including today. Daily charts show intake as a percentage of the full-day goal; today's goal line, average comparisons and the advice card use the same estimated 07:00–22:00 pace as the daily bars. Advice flags nutrients more than 8% of their full-day goal behind that pace; the schedule is a rough guide, not a medical recommendation. Account charts begin on the account creation day; if that date is unavailable, they begin with the earliest recorded log. Guest charts also begin with their earliest log. Missing days are omitted from averages; the lifetime chart groups averages by month against full-day goals. Protein quality is a rough estimate based on product names, brand text, and ingredient statements for signals such as collagen, gelatin, and added amino acids. Food labels and public databases may not include enough detail to determine amino-acid quality, so the estimate can be overridden while adding or editing a food.
 
+Use **Analytics → Copy summary for ChatGPT** to copy aggregate averages and goals for the selected range, then paste them into ChatGPT for general suggestions. The summary contains no food names or account details, and MacroTracker does not send it to an AI service. If clipboard access is blocked, select and copy the displayed text manually.
+
 ## Tests
 
 Run the focused tests with `node --test tests/*.test.js`.
