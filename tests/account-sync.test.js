@@ -84,6 +84,43 @@ test("refresh pulls another session's food and goals without writing them back",
   assert.equal(app.writes.length, 0);
 });
 
+test("sign-in merges the previous tab's today, history, and goals with account data", async () => {
+  const yesterday = "2000-01-01";
+  const guest = {
+    goals: { calories: 1750, protein: 120, carbs: 190, fat: 55 },
+    profile: { allergies: ["milk"], birthDate: "1990-01-01" },
+    entries: [
+      { id: "guest-today", date: "replace-me", calories: 300 },
+      { id: "guest-history", date: yesterday, calories: 500 },
+    ],
+  };
+  guest.entries[0].date = new Date().toISOString().slice(0, 10);
+  const remote = {
+    revision: "first",
+    entries: [{ id: "account-today", date: guest.entries[0].date, calories: 700 }],
+    goals: {},
+    profile: null,
+  };
+  const app = createAccountApp({ guest, remote });
+  app.context.guestData = guest;
+
+  const synced = await vm.runInContext(
+    'activateAccount({ id: "user-1" }, { guestData: guestData })',
+    app.context,
+  );
+
+  assert.equal(synced, true);
+  assert.equal(vm.runInContext("state.goals.calories", app.context), 1750);
+  assert.equal(vm.runInContext("state.profile.allergies[0]", app.context), "milk");
+  assert.equal(vm.runInContext("state.entries.length", app.context), 2);
+  assert.deepEqual(
+    Array.from(vm.runInContext("state.entries.map((entry) => entry.id)", app.context)),
+    ["account-today", "guest-today"],
+  );
+  assert.equal(vm.runInContext("localPastEntries[0].id", app.context), "guest-history");
+  assert.equal(app.writes.length, 1);
+});
+
 test("allergy selections are synced in the profile and refreshed from another device", async () => {
   let remote = { revision: "first", entries: [], goals: {}, profile: { allergies: ["milk"] } };
   const app = createAccountApp({ get: async () => remote });

@@ -4,6 +4,7 @@ const STORAGE_KEY = "macromate.v1";
 const GUEST_STORAGE_KEY = "macromate.v1.guest";
 const ACCOUNT_STORAGE_PREFIX = "macromate.v1.account.";
 const THEME_STORAGE_KEY = "macromate.theme";
+const SUPABASE_SESSION_STORAGE_KEY = "macromate.supabase.session";
 const DEFAULT_GOALS = { calories: 2000, protein: 150, carbs: 220, fat: 65 };
 const MACROS = ["protein", "carbs", "fat"];
 const KNOWN_DRINK_VOLUMES_ML = { "7350160440035": 330 };
@@ -324,7 +325,16 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
   cloudPastEntries = syncInfo.dirty ? mergeEntries(remotePastEntries, localPastEntries) : remotePastEntries;
   cloudPastEntries = mergeEntries(cloudPastEntries, guestEntries.filter((entry) => entry.date !== state.date));
   localPastEntries = cloudPastEntries;
-  if ((syncInfo.dirty || !remoteData) && accountCacheExists) {
+  if (!bootstrap && guestData) {
+    const remoteGoals = remoteData?.goals && Object.keys(remoteData.goals).length > 0
+      ? remoteData.goals
+      : guestData.goals;
+    applyState({
+      goals: remoteGoals || (accountCacheExists ? accountCache.goals : DEFAULT_GOALS),
+      entries: remoteData?.entries || [],
+      profile: remoteData?.profile || (accountCacheExists ? accountCache.profile : guestData.profile) || null,
+    });
+  } else if ((syncInfo.dirty || !remoteData) && accountCacheExists) {
     applyState(accountCache);
   } else {
     applyState({
@@ -1706,6 +1716,25 @@ window.addEventListener("focus", () => {
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
     refreshDate();
+    refreshAccountInBackground();
+  }
+});
+window.addEventListener("storage", (event) => {
+  if (event.key === SUPABASE_SESSION_STORAGE_KEY && event.newValue && !currentUser) {
+    window.MacroMateSupabase.getCurrentUser()
+      .then((session) => {
+        if (!session?.user) return;
+        return activateAccount(session.user, { guestData: JSON.parse(serializedState()) });
+      })
+      .catch((error) => {
+        console.error("Could not activate the account signed in from another tab:", error);
+      });
+    return;
+  }
+  if (currentUser && cloudSyncReady && (
+    event.key === activeStorageKey
+    || event.key === `${activeStorageKey}.sync`
+  )) {
     refreshAccountInBackground();
   }
 });
