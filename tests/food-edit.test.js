@@ -19,7 +19,7 @@ function createApp() {
     hidden: false, textContent: "", style: {}, children: [], handlers: {},
     querySelector: () => ({ focus() {} }),
     replaceChildren(...children) { this.children = children; },
-    append(child) { this.children.push(child); },
+    append(...children) { this.children.push(...children); },
     addEventListener(type, handler) { this.handlers[type] = handler; },
   });
   const form = {
@@ -74,15 +74,23 @@ test("name search lets the user choose a product and preserves its allergen and 
   app.form.elements.name.value = "Abba Tonfisk";
   app.context.fetch = async (url) => {
     assert.equal(url.searchParams.get("search_terms"), "Abba Tonfisk");
+    assert.equal(url.searchParams.get("tagtype_0"), "countries");
+    assert.equal(url.searchParams.get("tag_0"), "sweden");
+    assert.match(url.searchParams.get("fields"), /countries_tags/);
     return { ok: true, json: async () => ({ products: [{
       code: "1234567890123", product_name: "Tonfisk i vatten", brands: "Abba", quantity: "150 g",
+      countries_tags: ["en:sweden"], image_front_small_url: "https://images.openfoodfacts.org/tuna.jpg",
       allergens_tags: ["en:fish"], traces_tags: ["en:milk"],
       nutriments: { "energy-kcal_100g": 100, proteins_100g: 23, carbohydrates_100g: 0, fat_100g: 1 },
     }] }) };
   };
   await vm.runInContext("searchFoodProducts()", app.context);
   const option = app.elements.get("food-search-results").children[0];
-  assert.match(option.textContent, /Tonfisk i vatten · Abba · 150 g/);
+  assert.equal(option.children[0].children[0].src, "https://images.openfoodfacts.org/tuna.jpg");
+  option.children[0].children[0].handlers.error();
+  assert.equal(option.children[0].children[0].hidden, true);
+  assert.equal(option.children[1].children[0].textContent, "Tonfisk i vatten");
+  assert.equal(option.children[1].children[1].textContent, "Abba · 150 g");
   option.handlers.click();
   assert.equal(app.form.elements.amount.value, "150");
   assert.equal(app.form.elements.protein.value, "23");
@@ -115,26 +123,31 @@ test("name search ignores stale responses and reports unavailable providers", as
   assert.match(app.elements.get("food-search-status").textContent, /couldn't search/i);
 });
 
-test("name search falls back to USDA when Open Food Facts is unavailable", async () => {
+test("name search checks USDA candidates against Swedish Open Food Facts listings", async () => {
   const app = createApp();
   app.context.console = { error() {} };
   app.form.elements.name.value = "Coca Cola";
   app.context.fetch = async (url) => {
-    if (url.hostname === "world.openfoodfacts.org") return { ok: false, status: 503 };
-    assert.equal(url.hostname, "api.nal.usda.gov");
-    assert.equal(url.searchParams.get("query"), "Coca Cola");
-    return { ok: true, json: async () => ({ foods: [{
-      description: "Coca-Cola Classic 0,33l", gtinUpc: "54490703",
-      servingSize: 100, servingSizeUnit: "g",
-      labelNutrients: { calories: { value: 42 }, protein: { value: 0 }, carbohydrates: { value: 10.6 }, fat: { value: 0 } },
-    }] }) };
+    const address = new URL(url);
+    if (address.pathname === "/cgi/search.pl") return { ok: false, status: 503 };
+    if (address.hostname === "api.nal.usda.gov") {
+      assert.equal(address.searchParams.get("query"), "Coca Cola");
+      return { ok: true, json: async () => ({ foods: [{ gtinUpc: "54490703" }, { gtinUpc: "12345678" }] }) };
+    }
+    const swedish = address.pathname.includes("54490703");
+    return { ok: true, json: async () => ({ status: 1, product: {
+      code: swedish ? "54490703" : "12345678", product_name: "Coca-Cola Classic 0,33l",
+      countries_tags: [swedish ? "en:sweden" : "en:united-states"],
+      nutriments: { "energy-kcal_100g": 42, proteins_100g: 0, carbohydrates_100g: 10.6, fat_100g: 0 },
+    } }) };
   };
   await vm.runInContext("searchFoodProducts()", app.context);
-  assert.match(app.elements.get("food-search-status").textContent, /showing USDA results/i);
+  assert.match(app.elements.get("food-search-status").textContent, /Swedish-listed products found through USDA/i);
+  assert.equal(app.elements.get("food-search-results").children.length, 1);
   app.elements.get("food-search-results").children[0].handlers.click();
   assert.equal(app.form.elements.amount.value, "330");
   assert.equal(app.form.elements.calories.value, "42");
-  assert.equal(vm.runInContext("selectedManualProduct.source", app.context), "USDA FoodData Central");
+  assert.equal(vm.runInContext("selectedManualProduct.source", app.context), "Open Food Facts");
 });
 
 test("a stale failed name search does not start the USDA fallback", async () => {
@@ -151,25 +164,56 @@ test("a stale failed name search does not start the USDA fallback", async () => 
   assert.equal(app.elements.get("food-search-status").textContent, "");
 });
 
-test("USDA fallback uses search nutrients and reports an empty result accurately", async () => {
+test("USDA fallback reports no Swedish results and cannot show unverified products", async () => {
   const app = createApp();
   app.context.console = { error() {} };
   app.form.elements.name.value = "Tuna";
-  let foods = [{
-    description: "Tuna", gtinUpc: "123", servingSize: 85, servingSizeUnit: "g",
-    foodNutrients: [
-      { nutrientId: 1008, value: 100 }, { nutrientId: 1003, value: 23 },
-      { nutrientId: 1005, value: 0 }, { nutrientId: 1004, value: 1 },
-    ],
-  }];
-  app.context.fetch = async (url) => url.hostname === "world.openfoodfacts.org"
-    ? { ok: false, status: 503 } : { ok: true, json: async () => ({ foods }) };
+  let foods = [{ gtinUpc: "12345678" }];
+  app.context.fetch = async (url) => {
+    const address = new URL(url);
+    if (address.pathname === "/cgi/search.pl") return { ok: false, status: 503 };
+    if (address.hostname === "api.nal.usda.gov") return { ok: true, json: async () => ({ foods }) };
+    return { ok: true, json: async () => ({ status: 1, product: {
+      code: "12345678", product_name: "Tuna", countries_tags: ["en:france"],
+      nutriments: { "energy-kcal_100g": 100, proteins_100g: 23, carbohydrates_100g: 0, fat_100g: 1 },
+    } }) };
+  };
   await vm.runInContext("searchFoodProducts()", app.context);
-  app.elements.get("food-search-results").children[0].handlers.click();
-  assert.equal(app.form.elements.protein.value, "23");
+  assert.equal(app.elements.get("food-search-results").children.length, 0);
+  assert.match(app.elements.get("food-search-status").textContent, /No Swedish-listed products/i);
   foods = [];
   await vm.runInContext("searchFoodProducts()", app.context);
-  assert.match(app.elements.get("food-search-status").textContent, /USDA found no products/i);
+  assert.match(app.elements.get("food-search-status").textContent, /No Swedish-listed products/i);
+});
+
+test("name search excludes products without a Swedish listing and shows missing details", async () => {
+  const app = createApp();
+  app.form.elements.name.value = "Food";
+  const nutrients = { "energy-kcal_100g": 100, proteins_100g: 1, carbohydrates_100g: 1, fat_100g: 1 };
+  app.context.fetch = async () => ({ ok: true, json: async () => ({ products: [
+    { product_name: "Swedish food", countries_tags: ["en:sweden"], nutriments: nutrients },
+    { product_name: "Other food", countries_tags: ["en:france"], nutriments: nutrients },
+    { product_name: "Unknown country", nutriments: nutrients },
+  ] }) });
+  await vm.runInContext("searchFoodProducts()", app.context);
+  const results = app.elements.get("food-search-results").children;
+  assert.equal(results.length, 1);
+  assert.equal(results[0].children[0].textContent, "No image");
+  assert.equal(results[0].children[1].children[1].textContent, "Brand unavailable · Size unavailable");
+});
+
+test("fallback reports a failure when Swedish product listings cannot be verified", async () => {
+  const app = createApp();
+  app.context.console = { error() {} };
+  app.form.elements.name.value = "Food";
+  app.context.fetch = async (url) => {
+    const address = new URL(url);
+    if (address.hostname === "api.nal.usda.gov") return { ok: true, json: async () => ({ foods: [{ gtinUpc: "12345678" }] }) };
+    return { ok: false, status: 503 };
+  };
+  await vm.runInContext("searchFoodProducts()", app.context);
+  assert.equal(app.elements.get("food-search-results").children.length, 0);
+  assert.match(app.elements.get("food-search-status").textContent, /couldn't search or verify/i);
 });
 
 test("editing a selected product clears its identity without changing its nutrition unit", () => {

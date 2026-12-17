@@ -86,6 +86,17 @@ test("guest initialization leaves untrusted legacy data untouched and does not i
   assert.deepEqual(JSON.parse(app.stored.get("macromate.v1")), legacy);
 });
 
+test("a guest country is included in account sync and restored on another device", async () => {
+  const guest = { entries: [], goals: {}, profile: { country: "Sweden" } };
+  const app = createAccountApp({ guest, remote: null });
+  app.context.guestData = guest;
+  assert.equal(await vm.runInContext('activateAccount({ id: "user-1" }, { guestData })', app.context), true);
+  assert.equal(app.writes[0][0].profile.country, "Sweden");
+  const other = createAccountApp({ remote: { ...app.writes[0][0], revision: "saved" } });
+  assert.equal(await vm.runInContext('activateAccount({ id: "user-1" })', other.context), true);
+  assert.equal(vm.runInContext("state.profile.country", other.context), "Sweden");
+});
+
 test("legacy recovery previews before restoring guest history without overwriting existing IDs", () => {
   const date = new Date().toISOString().slice(0, 10);
   const guest = { entries: [{ id: "shared", date, name: "Current" }], goals: { calories: 2500 }, profile: { allergies: ["milk"] } };

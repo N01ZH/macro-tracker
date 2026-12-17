@@ -7,7 +7,7 @@ const THEME_STORAGE_KEY = "macromate.theme";
 const SUPABASE_SESSION_STORAGE_KEY = "macromate.supabase.session";
 const DEFAULT_GOALS = { calories: 2000, protein: 150, carbs: 220, fat: 65 };
 const MACROS = ["protein", "carbs", "fat"];
-const OPEN_FOOD_FACTS_FIELDS = "code,product_name,product_name_en,abbreviated_product_name,brands,ingredients_text,ingredients_text_en,ingredients_text_sv,ingredients_text_de,ingredients_text_fr,ingredients_text_es,ingredients_text_it,ingredients_text_nl,ingredients_text_da,ingredients_text_fi,ingredients_text_nb,ingredients_tags,allergens_tags,traces_tags,nutriments,nutrition_data_per,quantity,product_quantity,product_quantity_unit,serving_size,image_front_small_url,image_url";
+const OPEN_FOOD_FACTS_FIELDS = "code,product_name,product_name_en,abbreviated_product_name,brands,countries_tags,ingredients_text,ingredients_text_en,ingredients_text_sv,ingredients_text_de,ingredients_text_fr,ingredients_text_es,ingredients_text_it,ingredients_text_nl,ingredients_text_da,ingredients_text_fi,ingredients_text_nb,ingredients_tags,allergens_tags,traces_tags,nutriments,nutrition_data_per,quantity,product_quantity,product_quantity_unit,serving_size,image_front_small_url,image_url";
 const PROFILE_PROTEIN_FACTORS = { general: 1.2, endurance: 1.4, strength: 1.6, sports: 1.6 };
 const ALLERGENS = [
   { id: "milk", label: "Milk", tags: ["en:milk"], words: /\b(milk|whey|casein|lactose)\b/i },
@@ -791,6 +791,7 @@ function renderAllergySettings() {
 }
 
 function selectSettingsTab(name) {
+  if (name === "profile") byId("profile-country").value = state.profile?.country || "";
   document.querySelectorAll("[data-settings-tab]").forEach((tab) => {
     const isActive = tab.dataset.settingsTab === name;
     tab.classList.toggle("active", isActive);
@@ -1466,21 +1467,25 @@ async function searchFoodProducts() {
   try {
     let products;
     let fallback = false;
+    let incomplete = false;
     try {
       const url = new URL("https://world.openfoodfacts.org/cgi/search.pl");
       for (const [key, value] of Object.entries({
         search_terms: query, search_simple: "1", action: "process", json: "1", page_size: "10", fields: OPEN_FOOD_FACTS_FIELDS,
+        tagtype_0: "countries", tag_contains_0: "contains", tag_0: "sweden",
       })) url.searchParams.set(key, value);
       const response = await fetch(url);
       if (!response.ok) throw new Error(`Open Food Facts returned ${response.status}.`);
       const data = await response.json();
       if (generation !== foodSearchGeneration) return;
       if (!Array.isArray(data.products)) throw new Error("Open Food Facts returned an invalid search response.");
-      products = data.products.map((product) => productFromOpenFoodFacts({ product }, String(product.code || ""))).filter(Boolean);
+      products = data.products
+        .filter((product) => Array.isArray(product?.countries_tags) && product.countries_tags.includes("en:sweden"))
+        .map((product) => productFromOpenFoodFacts({ product }, String(product.code || ""))).filter(Boolean);
     } catch (error) {
       if (generation !== foodSearchGeneration) return;
       console.error("Could not search Open Food Facts:", error);
-      status.textContent = "Open Food Facts unavailable. Searching USDA FoodData Central…";
+      status.textContent = "Searching USDA and checking Swedish product listings…";
       const url = new URL("https://api.nal.usda.gov/fdc/v1/foods/search");
       url.searchParams.set("api_key", "DEMO_KEY");
       url.searchParams.set("query", query);
@@ -1491,30 +1496,56 @@ async function searchFoodProducts() {
       const data = await response.json();
       if (generation !== foodSearchGeneration) return;
       if (!Array.isArray(data.foods)) throw new Error("USDA FoodData Central returned an invalid search response.");
-      products = data.foods.map((food) => window.MacroFoodDataCentral.productFromFoodDataCentral(food, String(food.gtinUpc || ""))).filter(Boolean);
+      const barcodes = [...new Set(data.foods.map((food) => String(food?.gtinUpc || "")).filter((code) => /^\d{8,14}$/.test(code)))];
+      const lookups = await Promise.allSettled(barcodes.map((barcode) => lookupOpenFoodFacts(barcode)));
+      if (generation !== foodSearchGeneration) return;
+      const failures = lookups.filter((result) => result.status === "rejected");
+      if (failures.length) console.error("Could not verify some Swedish product listings:", failures.map((result) => result.reason));
+      incomplete = failures.length > 0;
+      products = lookups.filter((result) => result.status === "fulfilled" && result.value?.countryTags?.includes("en:sweden"))
+        .map((result) => result.value);
+      if (failures.length && !products.length) throw new Error("Could not verify Swedish product listings.");
       fallback = true;
     }
     if (!products.length) {
       status.textContent = fallback
-        ? "Open Food Facts is unavailable, and USDA found no products with complete nutrition. Try another name or enter the food manually."
-        : "No products with complete nutrition found. Try another name or enter the food manually.";
+        ? "No Swedish-listed products with complete nutrition were found. Try another name or enter the food manually."
+        : "No Swedish-listed products with complete nutrition found. Try another name or enter the food manually.";
       return;
     }
     status.textContent = fallback
-      ? "Open Food Facts is unavailable. Showing USDA results; check the package and allergens."
-      : "Choose the matching product. Check its package and allergens.";
+      ? `Showing Swedish-listed products found through USDA.${incomplete ? " Some listings could not be checked." : ""} Check the package and allergens.`
+      : "Showing products listed for Sweden. Check the package and allergens.";
     for (const product of products) {
       const option = document.createElement("button");
       option.type = "button";
       option.className = "food-search-option";
-      option.textContent = [product.name, product.brand, product.packageLabel].filter(Boolean).join(" · ");
+      const thumbnail = document.createElement("span");
+      thumbnail.className = "food-search-thumbnail";
+      thumbnail.textContent = "No image";
+      if (product.image) {
+        const image = document.createElement("img");
+        image.src = product.image;
+        image.alt = "";
+        image.loading = "lazy";
+        image.addEventListener("error", () => { image.hidden = true; });
+        thumbnail.append(image);
+      }
+      const details = document.createElement("span");
+      details.className = "food-search-details";
+      const name = document.createElement("strong");
+      name.textContent = product.name;
+      const description = document.createElement("span");
+      description.textContent = `${product.brand || "Brand unavailable"} · ${product.packageLabel || "Size unavailable"}`;
+      details.append(name, description);
+      option.append(thumbnail, details);
       option.addEventListener("click", () => selectFoodSearchProduct(product));
       results.append(option);
     }
   } catch (error) {
     if (generation !== foodSearchGeneration) return;
-    console.error("Could not search USDA FoodData Central:", error);
-    status.textContent = "Couldn't search Open Food Facts or USDA. Check your connection or enter the food manually.";
+    console.error("Could not search or verify Swedish products:", error);
+    status.textContent = "Couldn't search or verify Swedish products. Check your connection or enter the food manually.";
   } finally {
     if (generation === foodSearchGeneration) button.disabled = false;
   }
@@ -1579,11 +1610,15 @@ function productFromOpenFoodFacts(data, barcode) {
     ].filter(Boolean).join(". "),
     allergenTags: product.allergens_tags,
     traceTags: product.traces_tags,
+    countryTags: product.countries_tags,
     barcode,
     unit,
     defaultAmount: unit === "ml" && !volumeMl ? null : defaultAmount,
     volumeMl,
-    packageLabel: typeof product.quantity === "string" ? product.quantity : "",
+    packageLabel: typeof product.quantity === "string" && product.quantity.trim()
+      ? product.quantity.trim()
+      : product.product_quantity && product.product_quantity_unit
+        ? `${product.product_quantity} ${product.product_quantity_unit}` : "",
     calories,
     protein,
     carbs,
@@ -1981,6 +2016,14 @@ byId("settings-button").addEventListener("click", () => {
   selectSettingsTab("appearance");
   renderAccountPanel();
   showModal(byId("settings-modal"));
+});
+
+byId("profile-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const country = byId("profile-country").value.trim();
+  state.profile = { ...state.profile, country };
+  byId("profile-country").value = country;
+  if (saveState()) showToast("Country saved.");
 });
 
 document.querySelectorAll("[data-settings-tab]").forEach((tab) => {

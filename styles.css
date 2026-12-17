@@ -134,7 +134,7 @@ form textarea { min-height: 62px; padding-top: 9px; resize: vertical; }
 form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0 3px #e6f2e9; }
 .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
 .form-grid.three { grid-template-columns: repeat(3, 1fr); gap: 9px; }
-.settings-tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; margin: -5px 0 20px; padding: 4px; border-radius: 9px; background: #f2f5f0; }
+.settings-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: -5px 0 20px; padding: 4px; border-radius: 9px; background: #f2f5f0; }
 .settings-tab { min-height: 36px; border: 0; border-radius: 7px; background: transparent; color: #78837b; font-size: 11px; font-weight: 700; }
 .settings-tab.active { background: white; color: var(--green-dark); box-shadow: 0 1px 3px #1d2c2812; }
 .settings-panel[hidden] { display: none; }
@@ -162,7 +162,12 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 #legacy-recovery h3 { margin: 0 0 8px; font-size: 14px; }
 #legacy-review { margin-top: 12px; }
 #food-search-results { display: grid; gap: 6px; margin-bottom: 10px; }
-.food-search-option { padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); text-align: left; overflow-wrap: anywhere; }
+.food-search-option { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); text-align: left; overflow-wrap: anywhere; }
+.food-search-thumbnail { position: relative; display: grid; flex: 0 0 56px; width: 56px; height: 56px; place-items: center; overflow: hidden; border-radius: 6px; background: var(--canvas); color: var(--muted); font-size: 9px; text-align: center; }
+.food-search-thumbnail img { position: absolute; inset: 0; width: 100%; height: 100%; background: var(--paper); object-fit: contain; }
+.food-search-thumbnail img[hidden] { display: none; }
+.food-search-details { display: grid; min-width: 0; gap: 4px; }
+.food-search-details > span { color: var(--muted); font-size: 11px; }
 .food-search-option:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
 .text-button { padding: 2px 0; border: 0; background: transparent; color: var(--green-dark); font-size: 11px; font-weight: 600; text-decoration: underline; }
 .text-button:hover { color: var(--green); }

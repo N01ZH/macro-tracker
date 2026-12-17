@@ -7,15 +7,15 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261217-28">
-    <script src="supabase-config.js?v=20261217-28" defer></script>
-    <script src="username-utils.js?v=20261217-28" defer></script>
-    <script src="supabase-client.js?v=20261217-28" defer></script>
-    <script src="goal-targets.js?v=20261217-28" defer></script>
-    <script src="protein-quality.js?v=20261217-28" defer></script>
-    <script src="food-data-central.js?v=20261217-28" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261217-28" defer></script>
-    <script src="app.js?v=20261217-28" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261217-29">
+    <script src="supabase-config.js?v=20261217-29" defer></script>
+    <script src="username-utils.js?v=20261217-29" defer></script>
+    <script src="supabase-client.js?v=20261217-29" defer></script>
+    <script src="goal-targets.js?v=20261217-29" defer></script>
+    <script src="protein-quality.js?v=20261217-29" defer></script>
+    <script src="food-data-central.js?v=20261217-29" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261217-29" defer></script>
+    <script src="app.js?v=20261217-29" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -323,7 +323,7 @@
           <label>Food name<input name="name" required maxlength="100" placeholder="e.g. Greek yogurt"></label>
           <div id="food-search-section">
             <button class="button button-secondary button-wide" id="food-search-button" type="button">Find product by name</button>
-            <p class="form-note">Search sends the food name to Open Food Facts or, if unavailable, USDA. Choose the exact product and check its label.</p>
+            <p class="form-note">Search sends the food name to Open Food Facts or, if unavailable, USDA. Results are limited to products listed for Sweden. Check the label.</p>
             <p class="account-message" id="food-search-status" role="status" aria-live="polite"></p>
             <div id="food-search-results"></div>
           </div>
@@ -385,6 +385,7 @@
         </div>
         <div class="settings-tabs" role="tablist" aria-label="Settings sections">
           <button class="settings-tab active" id="settings-tab-appearance" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-appearance" data-settings-tab="appearance">Appearance</button>
+          <button class="settings-tab" id="settings-tab-profile" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-profile" data-settings-tab="profile">Profile</button>
           <button class="settings-tab" id="settings-tab-account" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-account" data-settings-tab="account">Account</button>
         </div>
         <div class="settings-panel" id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" data-settings-panel="appearance">
@@ -394,6 +395,13 @@
             <label class="theme-choice"><input id="theme-gray" type="radio" name="theme" value="gray"><span>Gray</span></label>
             <label class="theme-choice"><input id="theme-girly" type="radio" name="theme" value="girly"><span>Girly Pop</span></label>
           </fieldset>
+        </div>
+        <div class="settings-panel" id="settings-panel-profile" role="tabpanel" aria-labelledby="settings-tab-profile" data-settings-panel="profile" hidden>
+          <form id="profile-form">
+            <label>Country you live in<input id="profile-country" name="country" type="text" autocomplete="country-name" maxlength="100" placeholder="e.g. Sweden"></label>
+            <p class="form-note">Optional. Saved on this device and synced to your account when signed in. Name search currently shows products listed for Sweden regardless of this setting.</p>
+            <button class="button button-primary button-wide" type="submit">Save country</button>
+          </form>
         </div>
         <div class="settings-panel" id="settings-panel-account" role="tabpanel" aria-labelledby="settings-tab-account" data-settings-panel="account" hidden>
           <p class="form-note account-note">Create an account to sync your food log and goals across devices. You can keep using MacroTracker without signing in.</p>

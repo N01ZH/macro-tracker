@@ -43,6 +43,7 @@ function createApp() {
   vm.runInContext(source.slice(0, source.indexOf('byId("add-food-button").addEventListener')), context);
   vm.runInContext("saveState = () => {}; render = () => {}; renderGoalSetupForm = () => {}; showToast = () => {}; setAccountMessage = () => {}; closeModal = () => {};", context);
   const sections = [
+    ['byId("profile-form").addEventListener', 'document.querySelectorAll("[data-settings-tab]")'],
     ['byId("change-goals").addEventListener', "for (const allergen of ALLERGENS)"],
     ['byId("change-allergies").addEventListener', 'byId("change-weight").addEventListener'],
     ['byId("change-weight").addEventListener', 'document.querySelectorAll("[data-close]")'],
@@ -131,6 +132,25 @@ test("allergies change, cancel, and save restore summaries and rerender", () => 
   assert.equal(app.get("allergy-summary").textContent, "Peanuts");
   assert.equal(vm.runInContext("state.profile.allergies[0]", app.context), "peanuts");
   assert.equal(app.context.renders, 1);
+});
+
+test("country is optional, persists in the profile, and preserves other profile details", () => {
+  const app = createApp();
+  app.context.document.querySelectorAll = () => [];
+  vm.runInContext(`state.profile = { allergies: ["milk"] };
+    saveState = () => { persistActiveState(); return true; };
+    globalThis.messages = []; showToast = (message) => messages.push(message);
+    selectSettingsTab("profile");`, app.context);
+  assert.equal(app.get("profile-country").value, "");
+  app.get("profile-country").value = "  Sweden  ";
+  trigger(app.get("profile-form"), "submit");
+  assert.equal(app.get("profile-country").value, "Sweden");
+  assert.equal(vm.runInContext('loadState("macromate.v1.guest").profile.country', app.context), "Sweden");
+  assert.equal(vm.runInContext('loadState("macromate.v1.guest").profile.allergies[0]', app.context), "milk");
+  assert.equal(app.context.messages[0], "Country saved.");
+  app.get("profile-country").value = "";
+  trigger(app.get("profile-form"), "submit");
+  assert.equal(vm.runInContext('loadState("macromate.v1.guest").profile.country', app.context), "");
 });
 
 test("saving edited daily goals locks the form", () => {
