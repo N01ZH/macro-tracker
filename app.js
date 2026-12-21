@@ -130,6 +130,7 @@ const state = loadState(activeStorageKey);
 let activeBarcodeProduct = null;
 let barcodeLookupGeneration = 0;
 let foodSearchGeneration = 0;
+const foodSearchCache = new Map();
 let selectedManualProduct = null;
 let foodFormMode = null;
 let cameraScanner = null;
@@ -971,7 +972,7 @@ function renderGoalSetupForm() {
   birthDateInput.max = getLocalDateKey(new Date());
   if (hasSavedProfile && !editingGoalProfile) {
     const age = profile.birthDate ? calculateAgeFromBirthDate(profile.birthDate) : profile.age;
-    const sexLabel = { female: "Female", male: "Male", unspecified: "Use midpoint estimate" }[profile.sex] || "not set";
+    const sexLabel = appText({ female: "Female", male: "Male", unspecified: "Use midpoint estimate" }[profile.sex] || "not set");
     const trainingLabel = {
       general: "No structured training",
       endurance: "Endurance training",
@@ -979,10 +980,12 @@ function renderGoalSetupForm() {
       sports: "Sports / team training",
     }[profile.trainingType] || "not set";
     byId("goal-profile-summary").textContent = [
-      profile.birthDate ? `Date of birth: ${profile.birthDate} (age ${age ?? "unknown"})` : `Age: ${profile.age || "not set"} (add a birthdate to update automatically)`,
-      `Sex: ${sexLabel}`,
-      `Height: ${profile.heightCm || "not set"} cm`,
-      `Training: ${trainingLabel}`,
+      profile.birthDate
+        ? `${appText("Date of birth")}: ${profile.birthDate} (${appText("age")} ${age ?? appText("unknown")})`
+        : `${appText("Age")}: ${profile.age || appText("not set")} (${appText("add a birthdate to update automatically")})`,
+      `${appText("Sex")}: ${sexLabel}`,
+      `${appText("Height")}: ${profile.heightCm || appText("not set")} cm`,
+      `${appText("Training")}: ${appText(trainingLabel)}`,
     ].join(" · ");
   }
 }
@@ -1037,11 +1040,27 @@ function populateCountrySuggestions() {
 }
 
 function fmt(value) {
-  return Math.round(value).toLocaleString();
+  return Math.round(value).toLocaleString(appLocale());
+}
+
+function appLanguage() {
+  return window.MacroTrackerLocalization?.languageForCountry(state.profile?.country) || "en";
+}
+
+function appLocale() {
+  return appLanguage() === "sv" ? "sv-SE" : "en-US";
+}
+
+function appText(text) {
+  return window.MacroTrackerLocalization?.translateText(text, appLanguage()) || text;
+}
+
+function applyCountryLanguage() {
+  window.MacroTrackerLocalization?.applyLanguage(document, appLanguage());
 }
 
 function dateLabel(date, options) {
-  return new Intl.DateTimeFormat(undefined, options).format(date);
+  return new Intl.DateTimeFormat(appLocale(), options).format(date);
 }
 
 function calculateAgeFromBirthDate(birthDate, today = new Date()) {
@@ -1115,10 +1134,33 @@ const ULTRA_NUTRIENTS = [
   ["vitamin-b12", "Vitamin B12", "µg", 1000000],
 ];
 
-function extractUltraNutrients(nutriments) {
+function openFoodFactsServingBasis(product, unit) {
+  const nutritionBasis = String(product.nutrition_data_per || "").replace(/\s/g, "").toLowerCase();
+  if (nutritionBasis !== "serving") return null;
+  const match = String(product.serving_size || "").trim().match(/^(\d+(?:[.,]\d+)?)\s*(g|kg|ml|cl|l)$/i);
+  if (!match) return null;
+  const amount = Number(match[1].replace(",", "."))
+    * { g: 1, kg: 1000, ml: 1, cl: 10, l: 1000 }[match[2].toLowerCase()];
+  const servingUnit = /^(?:g|kg)$/i.test(match[2]) ? "g" : "ml";
+  return servingUnit === unit && Number.isFinite(amount) && amount > 0 ? amount : null;
+}
+
+function extractUltraNutrients(nutriments, product = {}) {
   const result = {};
+  const unit = String(product.nutrition_data_per || "").replace(/\s/g, "").toLowerCase() === "100ml" ? "ml" : "g";
+  const suffix = unit === "ml" ? "100ml" : "100g";
+  const servingAmount = openFoodFactsServingBasis(product, unit);
+  const aliases = { "vitamin-pp": ["vitamin-pp", "vitamin-b3"] };
   for (const [key] of ULTRA_NUTRIENTS) {
-    const value = nutriments?.[`${key}_100g`];
+    const nutrientKeys = aliases[key] || [key];
+    let value = nutrientKeys.map((name) => nutriments?.[`${name}_${suffix}`])
+      .find((candidate) => candidate !== undefined && candidate !== null && candidate !== "");
+    if (value === undefined && servingAmount !== null) {
+      const perServing = nutrientKeys.map((name) => nutriments?.[`${name}_serving`])
+        .find((candidate) => candidate !== undefined && candidate !== null && candidate !== "");
+      const number = Number(perServing);
+      if (Number.isFinite(number) && number >= 0) value = number * 100 / servingAmount;
+    }
     if ((typeof value === "number" || (typeof value === "string" && value.trim()))
         && Number.isFinite(Number(value)) && Number(value) >= 0) result[key] = Number(value);
   }
@@ -1176,7 +1218,7 @@ function renderUltra() {
     `<article class="analytics-stat"><span>${item.label}</span><strong>${ultraValue(item)}</strong><span>${item.covered} of ${item.count} foods have data</span></article>`
   ).join("");
   const message = !state.entries.length ? "No foods logged today."
-    : "Additional nutrients come from saved Open Food Facts or USDA product details. Older, custom, or edited foods may not have details; missing foods are excluded.";
+    : "Additional nutrients come from saved Open Food Facts or USDA product details. Existing logs are not refreshed automatically; older, custom, or edited foods may lack details. Missing values are excluded.";
   byId("ultra-status").textContent = message;
   byId("summary-ultra-status").textContent = message;
 }
@@ -1525,6 +1567,7 @@ function renderAdvice() {
 }
 
 function render() {
+  applyCountryLanguage();
   if (unreadableStorageKeys.has(activeStorageKey)) {
     const warning = byId("storage-error");
     warning.hidden = false;
@@ -1605,7 +1648,7 @@ function render() {
       if (assessment.possible.length) badge += '<span class="allergen-badge allergen-badge-possible" title="Possible ingredient or trace match. Check the package.">Possible allergen</span>';
     }
     row.innerHTML = `
-      <div class="food-name"><strong></strong><span>${fmt(entry.amount)} ${unit}${entry.brand ? ` · ${escapeHtml(entry.brand)}` : ""}${quality.quality === "low" ? ' · <em class="quality-warning">lower-quality estimate</em>' : quality.quality === "unknown" && Number(entry.protein) > 0 ? ' · <em class="quality-unknown" title="Edit this food to mark its protein quality">protein quality unverified</em>' : ""}</span>${badge}</div>
+      <div class="food-name"><strong data-user-content="true"></strong><span>${fmt(entry.amount)} ${unit}${entry.brand ? ` · ${escapeHtml(entry.brand)}` : ""}${quality.quality === "low" ? ` · <em class="quality-warning" title="${escapeHtml(quality.reason)}">Lower-quality protein estimate</em>` : quality.quality === "complete" ? ` · <em class="quality-complete" title="${escapeHtml(quality.reason)}">Complete protein source estimate</em>` : Number(entry.protein) > 0 ? ` · <em class="quality-unknown" title="${escapeHtml(quality.reason)}">Protein quality unknown</em>` : ""}</span>${badge}</div>
       <div class="food-stat"><strong>${fmt(entry.calories)}</strong><span>kcal</span></div>
       <div class="food-stat"><strong>${fmt(entry.protein)} g</strong><span>protein</span></div>
       <div class="food-stat"><strong>${fmt(entry.carbs)} g</strong><span>carbs</span></div>
@@ -1812,13 +1855,21 @@ function resetFoodProductSearch() {
 function updateFoodFormVisibility() {
   const hasMode = Boolean(foodFormMode);
   const showNutrition = foodFormMode === "custom" || foodFormMode === "edit" ||
-    (foodFormMode === "search" && Boolean(selectedManualProduct));
+    ((foodFormMode === "search" || foodFormMode === "fast-food") && Boolean(selectedManualProduct));
+  const isFastFood = foodFormMode === "fast-food";
+  const showSearch = foodFormMode === "search" || isFastFood;
   byId("food-mode-choices").hidden = foodFormMode === "edit";
   byId("food-mode-search").setAttribute("aria-pressed", String(foodFormMode === "search"));
   byId("food-mode-custom").setAttribute("aria-pressed", String(foodFormMode === "custom"));
+  byId("food-mode-fast-food").setAttribute("aria-pressed", String(isFastFood));
+  byId("food-fast-food-fields").hidden = !isFastFood;
+  byId("food-fast-food-fields").disabled = !isFastFood;
   byId("food-name-fields").hidden = !hasMode;
   byId("food-name-fields").disabled = !hasMode;
-  byId("food-search-section").hidden = foodFormMode !== "search";
+  byId("food-search-section").hidden = !showSearch;
+  byId("food-search-button").textContent = appText(isFastFood ? "Search menu" : "Search products");
+  byId("food-amount-field").hidden = !showNutrition;
+  byId("food-form").elements.amount.disabled = !showNutrition;
   byId("food-custom-details").hidden = foodFormMode !== "custom" && foodFormMode !== "edit";
   byId("food-nutrition-fields").hidden = !showNutrition;
   byId("food-nutrition-fields").disabled = !showNutrition;
@@ -1832,6 +1883,7 @@ function setFoodFormMode(mode) {
   byId("food-search-results").replaceChildren();
   byId("food-search-status").textContent = "";
   byId("food-search-button").disabled = false;
+  byId("food-form").elements.restaurant.value = "";
   resetFormError("food-form-error");
   updateFoodFormVisibility();
 }
@@ -1841,6 +1893,79 @@ function setFoodFormUnit(unit) {
   document.querySelectorAll("[data-food-basis]").forEach((label) => {
     label.textContent = ` / 100 ${unit}`;
   });
+}
+
+function normalizeRestaurantName(value) {
+  return String(value || "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function matchesFastFoodRestaurant(product, restaurant) {
+  if (!restaurant) return true;
+  const brand = normalizeRestaurantName(product.brand);
+  const name = normalizeRestaurantName(product.name);
+  const key = normalizeRestaurantName(restaurant);
+  const aliases = {
+    max: ["max", "maxburgers"],
+    mcdonalds: ["mcdonalds", "mcdonald"],
+    mryork: ["mryork"],
+    kfc: ["kfc", "kentuckyfriedchicken"],
+    chopchop: ["chopchop"],
+    burgerking: ["burgerking"],
+  }[key] || [key];
+  return aliases.some((alias) => brand.includes(alias) || name.startsWith(alias));
+}
+
+function renderFoodSearchOptions(products) {
+  const results = byId("food-search-results");
+  for (const product of products) {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.className = "food-search-option";
+    const thumbnail = document.createElement("span");
+    thumbnail.className = "food-search-thumbnail";
+    thumbnail.textContent = appText("No image");
+    if (product.image) {
+      const image = document.createElement("img");
+      image.src = product.image;
+      image.alt = "";
+      image.loading = "lazy";
+      image.addEventListener("error", () => { image.hidden = true; });
+      thumbnail.append(image);
+    }
+    const details = document.createElement("span");
+    details.className = "food-search-details";
+    const name = document.createElement("strong");
+    name.dataset.userContent = "true";
+    name.textContent = product.name;
+    const description = document.createElement("span");
+    description.dataset.userContent = "true";
+    description.textContent = `${product.brand || appText("Brand unavailable")} · ${product.packageLabel || appText("Size unavailable")}`;
+    const estimate = window.MacroTrackerProteinQuality.estimateProteinQuality(product);
+    const quality = document.createElement("span");
+    quality.textContent = `${appText(estimate.quality === "low" ? "Lower-quality protein estimate" : estimate.quality === "complete" ? "Complete protein source estimate" : "Protein quality unknown")}: ${appText(estimate.reason)}`;
+    quality.className = `protein-quality-result protein-quality-${estimate.quality}`;
+    details.append(name, description, quality);
+    option.append(thumbnail, details);
+    option.addEventListener("click", () => selectFoodSearchProduct(product));
+    results.append(option);
+  }
+}
+
+function displayFoodSearchResponse(response, restaurant) {
+  const status = byId("food-search-status");
+  const products = response.products || [];
+  if (!products.length) {
+    status.textContent = appText(restaurant
+      ? `No ${restaurant} products with complete nutrition were found. Try another item or add it manually.`
+      : "No Swedish-listed products with complete nutrition were found. Try another name or enter the food manually.");
+    return;
+  }
+  status.textContent = appText(response.fallback
+    ? `Showing Swedish-listed products found through USDA.${response.incomplete ? " Some listings could not be checked." : ""} Check the package and allergens.`
+    : restaurant
+      ? `Showing products identified as ${restaurant}. Check the package and allergens.`
+      : "Showing products listed for Sweden. Check the package and allergens.");
+  renderFoodSearchOptions(products);
 }
 
 function selectFoodSearchProduct(product) {
@@ -1858,12 +1983,14 @@ function selectFoodSearchProduct(product) {
   const approximate = product.unit === "g" && product.volumeMl && product.defaultAmount
     ? " Volume is approximated as 1 g/ml." : "";
   byId("food-search-status").textContent = product.defaultAmount
-    ? `Selected ${product.name}. Check the suggested amount and nutrition against the package.${approximate}`
-    : `Selected ${product.name}. No single-portion amount was identified; enter your amount.`;
+    ? appText(`Selected ${product.name}. Check the suggested amount and nutrition against the package.${approximate}`)
+    : appText(`Selected ${product.name}. No single-portion amount was identified; enter your amount.`);
 }
 
 async function searchFoodProducts() {
-  const query = byId("food-form").elements.name.value.trim();
+  const form = byId("food-form");
+  const query = form.elements.name.value.trim();
+  const restaurant = foodFormMode === "fast-food" ? form.elements.restaurant.value : "";
   const generation = ++foodSearchGeneration;
   const button = byId("food-search-button");
   const results = byId("food-search-results");
@@ -1871,20 +1998,32 @@ async function searchFoodProducts() {
   selectedManualProduct = null;
   updateFoodFormVisibility();
   results.replaceChildren();
+  if (foodFormMode === "fast-food" && !restaurant) {
+    status.textContent = appText("Choose a restaurant first.");
+    return;
+  }
   if (query.length < 2) {
-    status.textContent = "Enter at least two characters to search.";
+    status.textContent = appText("Enter at least two characters to search.");
+    return;
+  }
+  const cacheKey = `${foodFormMode}:${restaurant}:${query.toLocaleLowerCase()}`;
+  const cached = foodSearchCache.get(cacheKey);
+  if (cached && Date.now() - cached.fetchedAt < 120000) {
+    displayFoodSearchResponse(cached, restaurant);
     return;
   }
   button.disabled = true;
-  status.textContent = "Searching Open Food Facts…";
+  status.textContent = appText(foodFormMode === "fast-food" ? "Searching restaurant products…" : "Searching Open Food Facts…");
+  let openFoodFactsError = null;
   try {
-    let products;
+    const searchQuery = restaurant ? `${restaurant} ${query}` : query;
+    let products = [];
     let fallback = false;
     let incomplete = false;
     try {
       const url = new URL("https://world.openfoodfacts.org/cgi/search.pl");
       for (const [key, value] of Object.entries({
-        search_terms: query, search_simple: "1", action: "process", json: "1", page_size: "10", fields: OPEN_FOOD_FACTS_FIELDS,
+        search_terms: searchQuery, search_simple: "1", action: "process", json: "1", page_size: "10", fields: OPEN_FOOD_FACTS_FIELDS,
         tagtype_0: "countries", tag_contains_0: "contains", tag_0: "sweden",
       })) url.searchParams.set(key, value);
       const response = await fetch(url);
@@ -1894,14 +2033,20 @@ async function searchFoodProducts() {
       if (!Array.isArray(data.products)) throw new Error("Open Food Facts returned an invalid search response.");
       products = data.products
         .filter((product) => Array.isArray(product?.countries_tags) && product.countries_tags.includes("en:sweden"))
-        .map((product) => productFromOpenFoodFacts({ product }, String(product.code || ""))).filter(Boolean);
+        .map((product) => productFromOpenFoodFacts({ product }, String(product.code || "")))
+        .filter((product) => product && matchesFastFoodRestaurant(product, restaurant))
+        .map((product) => restaurant && !product.brand ? { ...product, brand: restaurant } : product);
     } catch (error) {
       if (generation !== foodSearchGeneration) return;
       console.error("Could not search Open Food Facts:", error);
-      status.textContent = "Searching USDA and checking Swedish product listings…";
+      openFoodFactsError = error;
+    }
+    if (!products.length) {
+      fallback = true;
+      status.textContent = appText("Searching USDA and checking Swedish product listings…");
       const url = new URL("https://api.nal.usda.gov/fdc/v1/foods/search");
       url.searchParams.set("api_key", "DEMO_KEY");
-      url.searchParams.set("query", query);
+      url.searchParams.set("query", searchQuery);
       url.searchParams.set("dataType", "Branded");
       url.searchParams.set("pageSize", "10");
       const response = await fetch(url);
@@ -1909,56 +2054,32 @@ async function searchFoodProducts() {
       const data = await response.json();
       if (generation !== foodSearchGeneration) return;
       if (!Array.isArray(data.foods)) throw new Error("USDA FoodData Central returned an invalid search response.");
-      const barcodes = [...new Set(data.foods.map((food) => String(food?.gtinUpc || "")).filter((code) => /^\d{8,14}$/.test(code)))];
+      const barcodes = [...new Set(data.foods.map((food) => String(food?.gtinUpc || ""))
+        .filter((code) => window.MacroFoodDataCentral.isValidGtin(code)))];
       const lookups = await Promise.allSettled(barcodes.map((barcode) => lookupOpenFoodFacts(barcode)));
       if (generation !== foodSearchGeneration) return;
       const failures = lookups.filter((result) => result.status === "rejected");
       if (failures.length) console.error("Could not verify some Swedish product listings:", failures.map((result) => result.reason));
       incomplete = failures.length > 0;
       products = lookups.filter((result) => result.status === "fulfilled" && result.value?.countryTags?.includes("en:sweden"))
-        .map((result) => result.value);
+        .map((result) => result.value)
+        .filter((product) => matchesFastFoodRestaurant(product, restaurant))
+        .map((product) => restaurant && !product.brand ? { ...product, brand: restaurant } : product);
       if (failures.length && !products.length) throw new Error("Could not verify Swedish product listings.");
-      fallback = true;
     }
-    if (!products.length) {
-      status.textContent = fallback
-        ? "No Swedish-listed products with complete nutrition were found. Try another name or enter the food manually."
-        : "No Swedish-listed products with complete nutrition found. Try another name or enter the food manually.";
-      return;
+    if (generation !== foodSearchGeneration) return;
+    const searchResponse = { products, fallback, incomplete, fetchedAt: Date.now() };
+    if (products.length) {
+      if (foodSearchCache.size >= 20) foodSearchCache.delete(foodSearchCache.keys().next().value);
+      foodSearchCache.set(cacheKey, searchResponse);
     }
-    status.textContent = fallback
-      ? `Showing Swedish-listed products found through USDA.${incomplete ? " Some listings could not be checked." : ""} Check the package and allergens.`
-      : "Showing products listed for Sweden. Check the package and allergens.";
-    for (const product of products) {
-      const option = document.createElement("button");
-      option.type = "button";
-      option.className = "food-search-option";
-      const thumbnail = document.createElement("span");
-      thumbnail.className = "food-search-thumbnail";
-      thumbnail.textContent = "No image";
-      if (product.image) {
-        const image = document.createElement("img");
-        image.src = product.image;
-        image.alt = "";
-        image.loading = "lazy";
-        image.addEventListener("error", () => { image.hidden = true; });
-        thumbnail.append(image);
-      }
-      const details = document.createElement("span");
-      details.className = "food-search-details";
-      const name = document.createElement("strong");
-      name.textContent = product.name;
-      const description = document.createElement("span");
-      description.textContent = `${product.brand || "Brand unavailable"} · ${product.packageLabel || "Size unavailable"}`;
-      details.append(name, description);
-      option.append(thumbnail, details);
-      option.addEventListener("click", () => selectFoodSearchProduct(product));
-      results.append(option);
-    }
+    displayFoodSearchResponse(searchResponse, restaurant);
   } catch (error) {
     if (generation !== foodSearchGeneration) return;
     console.error("Could not search or verify Swedish products:", error);
-    status.textContent = "Couldn't search or verify Swedish products. Check your connection or enter the food manually.";
+    status.textContent = appText(openFoodFactsError
+      ? "Neither product database could return a verified match. Check your connection, try again, or add the food manually."
+      : "Couldn't search or verify Swedish products. Check your connection or enter the food manually.");
   } finally {
     if (generation === foodSearchGeneration) button.disabled = false;
   }
@@ -2013,7 +2134,7 @@ function productFromOpenFoodFacts(data, barcode) {
   const volumeMl = drinkVolumeMl(product, barcode);
   const unit = String(product.nutrition_data_per || "").replace(/\s/g, "").toLowerCase() === "100ml" ? "ml" : "g";
   const defaultAmount = smallPackageAmount(product, volumeMl, unit);
-  const ultraNutrients = extractUltraNutrients(nutrients);
+  const ultraNutrients = extractUltraNutrients(nutrients, product);
   return {
     name: productName,
     brand: product.brands ? product.brands.split(",")[0].trim() : "",
@@ -2063,7 +2184,31 @@ async function lookupFoodDataCentral(barcode) {
   if (!response.ok) throw new Error(`USDA FoodData Central returned ${response.status}.`);
   const data = await response.json();
   const food = (data.foods || []).find((candidate) => window.MacroFoodDataCentral.barcodeMatches(barcode, candidate.gtinUpc));
-  return window.MacroFoodDataCentral.productFromFoodDataCentral(food, barcode);
+  if (!food) return null;
+  const product = window.MacroFoodDataCentral.productFromFoodDataCentral(food, barcode);
+  if (!product) return null;
+  const minimumCoverage = Math.ceil(ULTRA_NUTRIENTS.length / 4);
+  // Keep the extra USDA request for products with very sparse nutrient summaries.
+  if (Object.keys(product.ultraNutrients || {}).length >= minimumCoverage
+    || !Number.isSafeInteger(Number(food.fdcId)) || Number(food.fdcId) <= 0) return product;
+
+  const detailUrl = new URL(`https://api.nal.usda.gov/fdc/v1/food/${encodeURIComponent(food.fdcId)}`);
+  detailUrl.searchParams.set("api_key", "DEMO_KEY");
+  try {
+    const detailResponse = await fetch(detailUrl);
+    if (!detailResponse.ok) throw new Error(`USDA FoodData Central details returned ${detailResponse.status}.`);
+    const details = await detailResponse.json();
+    if (Number(details.fdcId) !== Number(food.fdcId)
+      || (details.gtinUpc && !window.MacroFoodDataCentral.barcodeMatches(barcode, details.gtinUpc))) {
+      throw new Error("USDA FoodData Central returned a different product.");
+    }
+    const enriched = window.MacroFoodDataCentral.productFromFoodDataCentral({ ...food, ...details }, barcode);
+    if (Object.keys(enriched?.ultraNutrients || {}).length > Object.keys(product.ultraNutrients || {}).length) return enriched;
+  } catch (detailError) {
+    console.warn("Could not load additional USDA nutrient details:", detailError);
+    return { ...product, ultraDetailsUnavailable: true };
+  }
+  return product;
 }
 
 function renderLookupProduct(product) {
@@ -2089,16 +2234,22 @@ function renderLookupProduct(product) {
   }
   if (product.source) {
     const source = document.createElement("span");
-    source.textContent = `Data from ${product.source}`;
+    source.textContent = appText(`Data from ${product.source}`);
     info.append(source);
   }
   const estimate = window.MacroTrackerProteinQuality.estimateProteinQuality(product);
   const quality = document.createElement("span");
-  quality.textContent = `${estimate.quality === "low" ? "⚠️ Lower-quality protein" : estimate.quality === "complete" ? "✅ Good protein source" : "❔ Protein quality unknown"}: ${estimate.reason}`;
+  quality.textContent = `${appText(estimate.quality === "low" ? "Lower-quality protein" : estimate.quality === "complete" ? "Good protein source" : "Protein quality unknown")}: ${appText(estimate.reason)}`;
   if (estimate.quality === "low") quality.className = "quality-warning";
   info.append(quality);
   title.append(info);
   result.append(title);
+  if (product.ultraDetailsUnavailable) {
+    const note = document.createElement("p");
+    note.className = "form-note lookup-nutrient-note";
+    note.textContent = appText("Extra nutrient details could not be loaded from USDA. Showing the values that were available.");
+    result.append(note);
+  }
   const selections = Array.isArray(state.profile?.allergies) ? state.profile.allergies : [];
   if (selections.length) {
     const assessment = assessAllergens(product, selections);
@@ -2107,23 +2258,23 @@ function renderLookupProduct(product) {
       warning.className = "allergy-warning";
       warning.setAttribute("role", "alert");
       const heading = document.createElement("strong");
-      heading.textContent = "Allergy warning";
+      heading.textContent = appText("Allergy warning");
       warning.append(heading);
       if (assessment.declared.length) {
         const line = document.createElement("p");
-        line.textContent = `Declared allergens: ${assessment.declared.join(", ")}.`;
+        line.textContent = appText(`Declared allergens: ${assessment.declared.join(", ")}.`);
         warning.append(line);
       }
       if (assessment.possible.length) {
         const line = document.createElement("p");
-        line.textContent = `Possible ingredient or trace match: ${assessment.possible.join(", ")}.`;
+        line.textContent = appText(`Possible ingredient or trace match: ${assessment.possible.join(", ")}.`);
         warning.append(line);
       }
       result.append(warning);
     }
     const note = document.createElement("p");
     note.className = "form-note lookup-allergen-note";
-    note.textContent = "Product data can be incomplete or outdated. Always check the package for allergens.";
+    note.textContent = appText("Product data can be incomplete or outdated. Always check the package for allergens.");
     result.append(note);
   }
   const facts = document.createElement("div");
@@ -2271,7 +2422,7 @@ async function startCamera() {
     await cameraScanner.start(
       { facingMode: "environment" },
       {
-        fps: 10,
+        fps: 15,
         qrbox: (width, height) => ({
           width: Math.floor(width * 0.9),
           height: Math.min(180, Math.floor(height * 0.6)),
@@ -2279,14 +2430,18 @@ async function startCamera() {
         rememberLastUsedCamera: false,
       },
       (decodedText, result) => {
-        if (barcodeFound || !/^[0-9]{8,14}$/.test(decodedText)) return;
-        barcodeFound = true;
-        byId("barcode-input").value = decodedText;
-        stopCamera();
+        if (barcodeFound) return;
         const format = result?.result?.format?.format;
         const expanded = format === Html5QrcodeSupportedFormats.UPC_E
           ? window.MacroFoodDataCentral.expandUpce(decodedText)
           : null;
+        if (!window.MacroFoodDataCentral.isValidGtin(expanded || decodedText)) {
+          byId("camera-message").textContent = appText("That barcode didn't scan clearly. Keep it in view and try again.");
+          return;
+        }
+        barcodeFound = true;
+        byId("barcode-input").value = decodedText;
+        stopCamera();
         lookupBarcode(decodedText, expanded);
       },
       () => {},
@@ -2455,11 +2610,16 @@ byId("cancel-country").addEventListener("click", () => {
 byId("profile-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const country = byId("profile-country").value.trim();
+  const previousProfile = state.profile;
   state.profile = { ...state.profile, country };
   byId("profile-country").value = country;
   if (saveState()) {
     renderCountrySettings();
+    render();
     showToast("Country saved.");
+  } else {
+    state.profile = previousProfile;
+    byId("profile-country").value = previousProfile?.country || "";
   }
 });
 
@@ -2568,8 +2728,8 @@ document.addEventListener("keydown", (event) => {
 
 byId("food-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  if (!foodFormMode || (foodFormMode === "search" && !selectedManualProduct)) {
-    byId("food-form-error").textContent = "Choose a custom product or select a search result first.";
+  if (!foodFormMode || (["search", "fast-food"].includes(foodFormMode) && !selectedManualProduct)) {
+    byId("food-form-error").textContent = appText("Choose a custom product or select a search result first.");
     return;
   }
   const form = event.currentTarget;
@@ -2630,13 +2790,27 @@ byId("food-form").addEventListener("submit", (event) => {
 
 byId("barcode-form").addEventListener("submit", (event) => {
   event.preventDefault();
+  const input = byId("barcode-input");
+  const barcode = input.value.trim();
+  if (!window.MacroFoodDataCentral.isValidGtin(barcode)) {
+    input.setCustomValidity(appText("Enter a valid 8, 12, 13, or 14-digit barcode."));
+  } else {
+    input.setCustomValidity("");
+  }
   if (!event.currentTarget.reportValidity()) return;
-  lookupBarcode(new FormData(event.currentTarget).get("barcode").trim());
+  lookupBarcode(barcode);
 });
 
 byId("food-mode-search").addEventListener("click", () => setFoodFormMode("search"));
 byId("food-mode-custom").addEventListener("click", () => setFoodFormMode("custom"));
+byId("food-mode-fast-food").addEventListener("click", () => setFoodFormMode("fast-food"));
 byId("food-search-button").addEventListener("click", searchFoodProducts);
+byId("food-form").elements.name.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && ["search", "fast-food"].includes(foodFormMode)) {
+    event.preventDefault();
+    searchFoodProducts();
+  }
+});
 for (const field of ["name", "brand"]) {
   byId("food-form").elements[field].addEventListener("input", () => {
     foodSearchGeneration += 1;
@@ -2648,6 +2822,15 @@ for (const field of ["name", "brand"]) {
     byId("food-search-status").textContent = hadSelection ? "Product selection cleared. Check nutrition and allergens." : "";
   });
 }
+byId("food-form").elements.restaurant.addEventListener("change", () => {
+  foodSearchGeneration += 1;
+  const hadSelection = Boolean(selectedManualProduct);
+  selectedManualProduct = null;
+  updateFoodFormVisibility();
+  byId("food-search-button").disabled = false;
+  byId("food-search-results").replaceChildren();
+  byId("food-search-status").textContent = hadSelection ? appText("Restaurant changed. Search again and check the product details.") : "";
+});
 
 if (window.visualViewport) {
   window.visualViewport.addEventListener("resize", () => {

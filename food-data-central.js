@@ -56,6 +56,20 @@
     return (10 - total % 10) % 10 === Number(check) ? expanded : null;
   }
 
+  function isValidGtin(code) {
+    const digits = String(code || "");
+    if (!/^(?:\d{8}|\d{12,14})$/.test(digits)) return false;
+    if (digits.length === 8 && expandUpce(digits)) return true;
+    const body = digits.slice(0, -1);
+    let total = 0;
+    let weight = 3;
+    for (let index = body.length - 1; index >= 0; index -= 1) {
+      total += Number(body[index]) * weight;
+      weight = weight === 3 ? 1 : 3;
+    }
+    return (10 - total % 10) % 10 === Number(digits.at(-1));
+  }
+
   function servingBasis(food) {
     const servingSize = Number(food.servingSize);
     if (!Number.isFinite(servingSize) || servingSize <= 0) return null;
@@ -160,6 +174,7 @@
     barcodeMatches,
     expandUpce,
     hasMultipack,
+    isValidGtin,
     knownDrinkVolumeMl,
     productFromFoodDataCentral,
     volumeFromText,

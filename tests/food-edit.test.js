@@ -16,7 +16,7 @@ function createApp() {
     addEventListener(type, handler) { this.handlers[type] = handler; },
   });
   const element = () => ({
-    hidden: false, textContent: "", style: {}, children: [], handlers: {},
+    hidden: false, textContent: "", style: {}, children: [], handlers: {}, dataset: {},
     querySelector: () => ({ focus() {} }),
     setAttribute(name, value) { this[name] = value; },
     replaceChildren(...children) { this.children = children; },
@@ -25,7 +25,7 @@ function createApp() {
   });
   const form = {
     elements: {
-      name: field(), brand: field(), ingredients: field(), proteinQuality: field(), amount: field(),
+      name: field(), brand: field(), ingredients: field(), proteinQuality: field(), amount: field(), restaurant: field(),
       calories: field(), protein: field(), carbs: field(), fat: field(),
     },
     values: {},
@@ -75,6 +75,7 @@ test("add-food modes show the right fields and keep the portion editable", () =>
   const app = createApp();
   vm.runInContext("openAddFoodForm()", app.context);
   assert.equal(app.form.elements.amount.value, "100");
+  assert.equal(app.elements.get("food-amount-field").hidden, true);
   assert.equal(app.elements.get("food-name-fields").disabled, true);
   assert.equal(app.elements.get("food-nutrition-fields").disabled, true);
   assert.equal(app.elements.get("food-submit-button").hidden, true);
@@ -84,12 +85,14 @@ test("add-food modes show the right fields and keep the portion editable", () =>
   assert.equal(app.form.elements.amount.value, "250");
   assert.equal(app.elements.get("food-name-fields").hidden, false);
   assert.equal(app.elements.get("food-search-section").hidden, false);
+  assert.equal(app.elements.get("food-amount-field").hidden, true);
   assert.equal(app.elements.get("food-custom-details").hidden, true);
   assert.equal(app.elements.get("food-nutrition-fields").disabled, true);
 
   vm.runInContext('setFoodFormMode("custom")', app.context);
   assert.equal(app.form.elements.amount.value, "250");
   assert.equal(app.elements.get("food-search-section").hidden, true);
+  assert.equal(app.elements.get("food-amount-field").hidden, false);
   assert.equal(app.elements.get("food-custom-details").hidden, false);
   assert.equal(app.elements.get("food-nutrition-fields").disabled, false);
   assert.equal(app.elements.get("food-submit-button").hidden, false);
@@ -165,7 +168,9 @@ test("name search lets the user choose a product and preserves its allergen and 
   assert.equal(option.children[0].children[0].hidden, true);
   assert.equal(option.children[1].children[0].textContent, "Tonfisk i vatten");
   assert.equal(option.children[1].children[1].textContent, "Abba · 150 g");
+  assert.match(option.children[1].children[2].textContent, /Protein quality unknown/i);
   option.handlers.click();
+  assert.equal(app.elements.get("food-amount-field").hidden, false);
   assert.equal(app.elements.get("food-nutrition-fields").disabled, false);
   assert.equal(app.elements.get("food-custom-details").hidden, true);
   assert.equal(app.form.elements.amount.value, "150");
@@ -193,6 +198,114 @@ test("name search lets the user choose a product and preserves its allergen and 
   app.form.values.protein = "25";
   app.form.handlers.submit({ preventDefault() {}, currentTarget: app.form });
   assert.equal(app.context.addedProduct.ultraNutrients, undefined);
+});
+
+test("Open Food Facts Ultra nutrients use milliliter and declared serving bases", () => {
+  const app = createApp();
+  const perHundredMl = vm.runInContext(`productFromOpenFoodFacts({ product: {
+    code: "1234567890123", product_name: "Synthetic drink", nutrition_data_per: "100ml",
+    nutriments: { "energy-kcal_100g": 40, proteins_100g: 1, carbohydrates_100g: 8, fat_100g: 0,
+      fiber_100ml: 0.4, caffeine_100ml: 0.012, sugars_100ml: 6, "vitamin-b3_100ml": 0.00002 }
+  } }, "1234567890123")`, app.context);
+  assert.equal(perHundredMl.unit, "ml");
+  assert.equal(perHundredMl.ultraNutrients.fiber, 0.4);
+  assert.equal(perHundredMl.ultraNutrients.caffeine, 0.012);
+  assert.equal(perHundredMl.ultraNutrients["vitamin-pp"], 0.00002);
+
+  const perServing = vm.runInContext(`productFromOpenFoodFacts({ product: {
+    code: "1234567890123", product_name: "Synthetic snack", nutrition_data_per: "serving", serving_size: "30 g",
+    nutriments: { "energy-kcal_100g": 300, proteins_100g: 10, carbohydrates_100g: 40, fat_100g: 5,
+      fiber_serving: 3, caffeine_serving: 0.006, sugars_serving: 4 }
+  } }, "1234567890123")`, app.context);
+  assert.equal(perServing.ultraNutrients.fiber, 10);
+  assert.equal(perServing.ultraNutrients.caffeine, 0.02);
+  assert.equal(perServing.ultraNutrients.sugars, 13.333333333333334);
+});
+
+test("USDA barcode lookup fetches detailed nutrients only for sparse verified matches", async () => {
+  const app = createApp();
+  const calls = [];
+  app.context.fetch = async (input) => {
+    const url = new URL(String(input));
+    calls.push(url);
+    if (url.pathname.endsWith("/foods/search")) {
+      return { ok: true, json: async () => ({ foods: [{
+        fdcId: 123, gtinUpc: "1234567890123", description: "Synthetic cereal",
+        servingSize: 100, servingSizeUnit: "g",
+        foodNutrients: [
+          { nutrientId: 1008, value: 300, unitName: "KCAL" },
+          { nutrientId: 1003, value: 10, unitName: "G" },
+          { nutrientId: 1005, value: 50, unitName: "G" },
+          { nutrientId: 1004, value: 5, unitName: "G" },
+        ],
+      }] }) };
+    }
+    return { ok: true, json: async () => ({
+      fdcId: 123, gtinUpc: "1234567890123", description: "Synthetic cereal",
+      servingSize: 100, servingSizeUnit: "g",
+      foodNutrients: [
+        { nutrientId: 1008, value: 300, unitName: "KCAL" },
+        { nutrientId: 1003, value: 10, unitName: "G" },
+        { nutrientId: 1005, value: 50, unitName: "G" },
+        { nutrientId: 1004, value: 5, unitName: "G" },
+        { nutrientId: 1079, value: 8, unitName: "G" },
+        { nutrientId: 1093, value: 125, unitName: "MG" },
+        { nutrientId: 1162, value: 4, unitName: "MG" },
+      ],
+    }) };
+  };
+  const product = await vm.runInContext('lookupFoodDataCentral("1234567890123")', app.context);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].pathname, "/fdc/v1/foods/search");
+  assert.equal(calls[1].pathname, "/fdc/v1/food/123");
+  assert.equal(product.ultraNutrients.fiber, 8);
+  assert.equal(product.ultraNutrients.sodium, 0.125);
+  assert.equal(product.ultraNutrients["vitamin-c"], 0.004);
+});
+
+test("USDA avoids the detail request when the barcode result already has broad nutrient coverage", async () => {
+  const app = createApp();
+  const calls = [];
+  app.context.fetch = async (input) => {
+    calls.push(new URL(String(input)));
+    const nutrients = [
+      [1008, 300, "KCAL"], [1003, 10, "G"], [1005, 50, "G"], [1004, 5, "G"],
+      [1079, 8, "G"], [1258, 2, "G"], [1253, 5, "MG"], [1093, 125, "MG"],
+      [1092, 200, "MG"], [1087, 100, "MG"], [1089, 2, "MG"], [1090, 40, "MG"],
+      [1091, 150, "MG"], [1095, 3, "MG"], [1106, 40, "UG"], [1162, 4, "MG"],
+      [1114, 2, "UG"],
+    ].map(([nutrientId, value, unitName]) => ({ nutrientId, value, unitName }));
+    return { ok: true, json: async () => ({ foods: [{
+      fdcId: 321, gtinUpc: "1234567890123", description: "Synthetic cereal",
+      servingSize: 100, servingSizeUnit: "g", foodNutrients: nutrients,
+    }] }) };
+  };
+  const product = await vm.runInContext('lookupFoodDataCentral("1234567890123")', app.context);
+  assert.equal(calls.length, 1);
+  assert.equal(product.ultraNutrients.fiber, 8);
+  assert.equal(product.ultraNutrients["vitamin-c"], 0.004);
+});
+
+test("USDA nutrient detail failure keeps the verified product and reports missing enrichment", async () => {
+  const app = createApp();
+  app.context.console = { ...console, warn() {} };
+  app.context.fetch = async (input) => {
+    if (new URL(String(input)).pathname.endsWith("/foods/search")) {
+      return { ok: true, json: async () => ({ foods: [{
+        fdcId: 123, gtinUpc: "1234567890123", description: "Synthetic cereal",
+        servingSize: 100, servingSizeUnit: "g",
+        foodNutrients: [
+          { nutrientId: 1008, value: 300 }, { nutrientId: 1003, value: 10 },
+          { nutrientId: 1005, value: 50 }, { nutrientId: 1004, value: 5 },
+        ],
+      }] }) };
+    }
+    return { ok: false, status: 429 };
+  };
+  const product = await vm.runInContext('lookupFoodDataCentral("1234567890123")', app.context);
+  assert.equal(product.name, "Synthetic cereal");
+  assert.equal(product.calories, 300);
+  assert.equal(product.ultraDetailsUnavailable, true);
 });
 
 test("barcode nutrition snapshots survive portion edits but not product edits", () => {
@@ -228,7 +341,7 @@ test("name search ignores stale responses and reports unavailable providers", as
   app.context.console = { error() {} };
   app.context.fetch = async () => { throw new Error("offline"); };
   await vm.runInContext("searchFoodProducts()", app.context);
-  assert.match(app.elements.get("food-search-status").textContent, /couldn't search/i);
+  assert.match(app.elements.get("food-search-status").textContent, /couldn't search|Neither product database/i);
 });
 
 test("name search checks USDA candidates against Swedish Open Food Facts listings", async () => {
@@ -256,6 +369,56 @@ test("name search checks USDA candidates against Swedish Open Food Facts listing
   assert.equal(app.form.elements.amount.value, "330");
   assert.equal(app.form.elements.calories.value, "42");
   assert.equal(vm.runInContext("selectedManualProduct.source", app.context), "Open Food Facts");
+});
+
+test("fast-food search requires a restaurant and only shows matching menu products", async () => {
+  const app = createApp();
+  vm.runInContext('setFoodFormMode("fast-food")', app.context);
+  app.form.elements.name.value = "Big Mac";
+  app.form.elements.restaurant.value = "McDonald's";
+  app.context.fetch = async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.searchParams.get("search_terms"), "McDonald's Big Mac");
+    return { ok: true, json: async () => ({ products: [
+      { product_name: "Big Mac", brands: "McDonald's", countries_tags: ["en:sweden"], quantity: "1 burger",
+        nutriments: { "energy-kcal_100g": 250, proteins_100g: 12, carbohydrates_100g: 20, fat_100g: 13 } },
+      { product_name: "Big Burger", brands: "Burger King", countries_tags: ["en:sweden"],
+        nutriments: { "energy-kcal_100g": 300, proteins_100g: 15, carbohydrates_100g: 25, fat_100g: 14 } },
+    ] }) };
+  };
+  await vm.runInContext("searchFoodProducts()", app.context);
+  const results = app.elements.get("food-search-results").children;
+  assert.equal(results.length, 1);
+  assert.equal(results[0].children[1].children[0].textContent, "Big Mac");
+  assert.match(app.elements.get("food-search-status").textContent, /identified as McDonald's/i);
+  results[0].handlers.click();
+  assert.equal(app.elements.get("food-amount-field").hidden, false);
+  assert.equal(app.form.elements.brand.value, "McDonald's");
+});
+
+test("empty Open Food Facts results fall back to USDA on the first search and cache successful results", async () => {
+  const app = createApp();
+  app.form.elements.name.value = "Coca Cola";
+  let calls = 0;
+  app.context.fetch = async (input) => {
+    calls += 1;
+    const url = new URL(String(input));
+    if (url.pathname === "/cgi/search.pl") return { ok: true, json: async () => ({ products: [] }) };
+    if (url.pathname === "/fdc/v1/foods/search") {
+      return { ok: true, json: async () => ({ foods: [{ gtinUpc: "54490703" }] }) };
+    }
+    return { ok: true, json: async () => ({ status: 1, product: {
+      code: "54490703", product_name: "Coca-Cola Classic", brands: "Coca-Cola",
+      countries_tags: ["en:sweden"],
+      nutriments: { "energy-kcal_100g": 42, proteins_100g: 0, carbohydrates_100g: 10.6, fat_100g: 0 },
+    } }) };
+  };
+  await vm.runInContext("searchFoodProducts()", app.context);
+  assert.equal(calls, 3);
+  assert.equal(app.elements.get("food-search-results").children.length, 1);
+  assert.match(app.elements.get("food-search-status").textContent, /found through USDA/i);
+  await vm.runInContext("searchFoodProducts()", app.context);
+  assert.equal(calls, 3);
 });
 
 test("a stale failed name search does not start the USDA fallback", async () => {
@@ -330,12 +493,12 @@ test("fallback reports a failure when Swedish product listings cannot be verifie
   app.form.elements.name.value = "Food";
   app.context.fetch = async (url) => {
     const address = new URL(url);
-    if (address.hostname === "api.nal.usda.gov") return { ok: true, json: async () => ({ foods: [{ gtinUpc: "12345678" }] }) };
+    if (address.hostname === "api.nal.usda.gov") return { ok: true, json: async () => ({ foods: [{ gtinUpc: "4006381333931" }] }) };
     return { ok: false, status: 503 };
   };
   await vm.runInContext("searchFoodProducts()", app.context);
   assert.equal(app.elements.get("food-search-results").children.length, 0);
-  assert.match(app.elements.get("food-search-status").textContent, /couldn't search or verify/i);
+  assert.match(app.elements.get("food-search-status").textContent, /couldn't search or verify|Neither product database/i);
 });
 
 test("editing a selected product clears its identity without changing its nutrition unit", () => {

@@ -7,6 +7,7 @@ const test = require("node:test");
 const vm = require("node:vm");
 const goalTargets = require("../goal-targets.js");
 const proteinQuality = require("../protein-quality.js");
+const foodData = require("../food-data-central.js");
 
 function createAnalyticsApp() {
   const elements = new Map();
@@ -15,6 +16,7 @@ function createAnalyticsApp() {
       MacroMateSupabase: { peekSession: () => null },
       MacroMateGoalTargets: goalTargets,
       MacroTrackerProteinQuality: proteinQuality,
+      MacroFoodDataCentral: foodData,
     },
     navigator: {},
     localStorage: { getItem: () => null, setItem() {} },
@@ -324,6 +326,22 @@ test("compact food snapshots preserve Ultra totals and the ChatGPT summary", () 
   assert.equal(vm.runInContext("JSON.stringify(currentUltraTotals())", app.context), app.context.beforeTotals);
   assert.equal(app.elements.get("analytics-copy-fallback").value, app.context.beforeSummary);
   assert.equal(app.elements.get("ultra-results").innerHTML, app.context.beforeResults);
+});
+
+test("Ultra analytics includes Open Food Facts nutrients supplied per 100 ml", () => {
+  const app = createAnalyticsApp();
+  vm.runInContext(`const product = productFromOpenFoodFacts({ product: {
+    code: "1234567890123", product_name: "Synthetic drink", nutrition_data_per: "100ml",
+    nutriments: { "energy-kcal_100g": 40, proteins_100g: 1, carbohydrates_100g: 8, fat_100g: 0,
+      fiber_100ml: 0.4, caffeine_100ml: 0.012, sugars_100ml: 6 }
+  } }, "1234567890123");
+  state.entries = [{ ...product, id: "drink", date: state.date, amount: 250 }];
+  state.entries[0].ultraBasis = ultraProductBasis(state.entries[0]);
+  renderUltra();`, app.context);
+  const results = app.elements.get("ultra-results").innerHTML;
+  assert.match(results, /Fiber<\/span><strong>1 g/);
+  assert.match(results, /Caffeine<\/span><strong>30 mg/);
+  assert.match(results, /Sugars<\/span><strong>15 g/);
 });
 
 test("summary is not generated before a period is selected", () => {

@@ -7,15 +7,16 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261217-44">
-    <script src="supabase-config.js?v=20261217-44" defer></script>
-    <script src="username-utils.js?v=20261217-44" defer></script>
-    <script src="supabase-client.js?v=20261217-44" defer></script>
-    <script src="goal-targets.js?v=20261217-44" defer></script>
-    <script src="protein-quality.js?v=20261217-44" defer></script>
-    <script src="food-data-central.js?v=20261217-44" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261217-44" defer></script>
-    <script src="app.js?v=20261217-44" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261217-49">
+    <script src="supabase-config.js?v=20261217-49" defer></script>
+    <script src="username-utils.js?v=20261217-49" defer></script>
+    <script src="supabase-client.js?v=20261217-49" defer></script>
+    <script src="goal-targets.js?v=20261217-49" defer></script>
+    <script src="protein-quality.js?v=20261217-49" defer></script>
+    <script src="food-data-central.js?v=20261217-49" defer></script>
+    <script src="localization.js?v=20261217-49" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261217-49" defer></script>
+    <script src="app.js?v=20261217-49" defer></script>
   </head>
   <body>
     <div class="black-pattern theme-art" aria-hidden="true">
@@ -255,7 +256,7 @@
         <section class="welcome-row">
           <div>
             <p class="eyebrow">YOUR DAILY CHECK-IN</p>
-            <h1><span>Protein</span><span class="welcome-title-default">, Guns and Bitches!</span><span class="welcome-title-girly">, dicks and tricks!</span><span class="welcome-title-plain"> for you!</span> <span id="goal-arm" class="goal-arm" role="img" aria-label="Daily calorie goal not yet reached">
+            <h1><span>Protein</span><span class="welcome-title-default"> &amp; Progress!</span><span class="welcome-title-girly"> &amp; Petals!</span><span class="welcome-title-plain"> for you!</span> <span id="goal-arm" class="goal-arm" role="img" aria-label="Daily calorie goal not yet reached">
               <span id="goal-arm-under" class="goal-arm-under"><svg viewBox="0 0 64 54" aria-hidden="true" focusable="false">
                 <path d="M7 39c-2-2-1-5 1-7l2-13-2-4c-2-2-1-4 1-5l4-2 2-4 3 2 3-2 3 3-1 6-5 4-2 16c3 2 4 5 2 7-2 3-8 3-11-1z"/>
                 <path d="M10 19l4 2m-5 5 5 1M9 33l5 2m-3 3 3 1M9 15l4 2m1-8 3 3m1-6 2 4m1-3v5"/>
@@ -363,7 +364,7 @@
                     <option value="female">Female</option>
                     <option value="male">Male</option>
                   </select>
-                  <small>Choosing Female or Male also changes the appearance. You can change it in Settings.</small>
+                  <small>Sex selection is used only for the calorie estimate; the midpoint option uses an average value. It does not change the app's appearance.</small>
                 </label>
               </div>
               <div class="form-grid">
@@ -393,7 +394,7 @@
                   <option value="gain">Gain weight</option>
                 </select>
               </label>
-              <p class="form-note">General estimates only, not medical advice. For adults; if you're under 18, skip this and set goals manually. Training type changes the protein estimate.</p>
+              <p class="form-note">General estimates only, not medical advice. For adults; if you're under 18, skip this and set goals manually. Calories use age, height, weight, sex and activity, then adjust by 250 kcal for weight change. Protein uses 1.2–1.6 g/kg based on training; fat is about 30% of calories and carbs fill the remainder. These are starting points you can edit.</p>
               <p class="form-error" id="goal-setup-error" role="alert"></p>
               <div class="account-actions">
                 <button class="button button-primary" type="submit">Calculate my goals</button>
@@ -417,6 +418,7 @@
           </div>
           <form id="goals-form">
             <h3 class="daily-goals-title">Daily goals</h3>
+            <p class="form-note">Manual daily targets are independent; rounded macro targets may not add up exactly to the calorie goal.</p>
             <div class="goals-summary" id="goals-summary" aria-label="Daily goals">
               <div><span>Calories</span><strong id="summary-calories"></strong><small>kcal</small></div>
               <div><span>Protein</span><strong id="summary-protein"></strong><small>g</small></div>
@@ -574,7 +576,7 @@
     <div class="modal-backdrop" id="allergen-alert-modal" hidden>
       <section class="modal" role="alertdialog" aria-modal="true" aria-labelledby="allergen-alert-title" aria-describedby="allergen-alert-details allergen-alert-guidance">
         <div class="modal-header">
-          <div><p class="eyebrow">ALLERGY WARNING</p><h2 id="allergen-alert-title">You are dead as fuuuck! SUpa kill!</h2></div>
+          <div><p class="eyebrow">ALLERGY WARNING</p><h2 id="allergen-alert-title">Allergen alert</h2></div>
         </div>
         <div class="allergy-warning"><strong id="allergen-alert-details"></strong></div>
         <p id="allergen-alert-guidance">A food matching your selected allergies was added to your log. Check the package before eating. If you have symptoms of a severe allergic reaction, call emergency services immediately.</p>
@@ -592,17 +594,33 @@
           <div class="food-mode-choices" id="food-mode-choices" aria-label="How would you like to add a food?">
             <button class="button button-secondary" id="food-mode-search" type="button" aria-pressed="false">Find product by name</button>
             <button class="button button-secondary" id="food-mode-custom" type="button" aria-pressed="false">Choose custom product</button>
+            <button class="button button-secondary" id="food-mode-fast-food" type="button" aria-pressed="false">Fast food</button>
           </div>
+          <fieldset id="food-fast-food-fields" class="food-fields" hidden disabled>
+            <label>Restaurant
+              <select name="restaurant" required>
+                <option value="">Choose a restaurant</option>
+                <option value="Max">Max</option>
+                <option value="McDonald's">McDonald's</option>
+                <option value="Mr York">Mr York</option>
+                <option value="KFC">KFC</option>
+                <option value="ChopChop">ChopChop</option>
+                <option value="Burger King">Burger King</option>
+              </select>
+            </label>
+          </fieldset>
           <fieldset id="food-name-fields" class="food-fields" hidden disabled>
             <label>Food name<input name="name" required maxlength="100" placeholder="e.g. Greek yogurt"></label>
           </fieldset>
           <div id="food-search-section" hidden>
             <button class="button button-secondary button-wide" id="food-search-button" type="button">Search products</button>
-            <p class="form-note">Search sends the food name to Open Food Facts or, if unavailable, USDA. Results are limited to products listed for Sweden. Check the label.</p>
+            <p class="form-note">Search sends the food name to Open Food Facts or, if unavailable, USDA. Results are limited to products listed for Sweden. Fast-food coverage is incomplete and is not an official restaurant menu; check the current label.</p>
             <p class="account-message" id="food-search-status" role="status" aria-live="polite"></p>
             <div id="food-search-results"></div>
           </div>
-          <label><span id="food-amount-label">Amount (g)</span><input name="amount" type="number" min="1" max="5000" step="any" value="100" required></label>
+          <div id="food-amount-field" hidden>
+            <label><span id="food-amount-label">Amount (g)</span><input name="amount" type="number" min="1" max="5000" step="any" value="100" required></label>
+          </div>
           <div id="food-custom-details" hidden>
             <label>Brand (optional)<input name="brand" maxlength="100" placeholder="e.g. Example Foods"></label>
             <label>Ingredients (optional)<textarea name="ingredients" maxlength="2000" rows="2" placeholder="Paste the product ingredients to improve the protein estimate"></textarea></label>
@@ -645,7 +663,7 @@
         <div class="divider"><span>OR ENTER BARCODE</span></div>
         <form id="barcode-form" class="barcode-form">
           <label class="sr-only" for="barcode-input">Barcode number</label>
-          <input id="barcode-input" name="barcode" inputmode="numeric" autocomplete="off" pattern="[0-9]{8,14}" minlength="8" maxlength="14" placeholder="Type the numbers under the barcode" required>
+          <input id="barcode-input" name="barcode" inputmode="numeric" autocomplete="off" pattern="(?:[0-9]{8}|[0-9]{12,14})" minlength="8" maxlength="14" placeholder="Type the numbers under the barcode" required>
           <button class="button button-primary" type="submit">Look up</button>
         </form>
         <p class="form-error" id="barcode-error" role="alert"></p>

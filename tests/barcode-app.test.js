@@ -93,6 +93,7 @@ test("scanner does not force the camera to a fixed aspect ratio", async () => {
   const app = createApp();
   await vm.runInContext("startCamera()", app.context);
   assert.equal(app.getScanOptions().aspectRatio, undefined);
+  assert.equal(app.getScanOptions().fps, 15);
 });
 
 test("scanner requests continuous focus only when the camera supports it", async () => {

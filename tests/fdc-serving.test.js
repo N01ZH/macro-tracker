@@ -2,11 +2,20 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { expandUpce, productFromFoodDataCentral, volumeFromText } = require("../food-data-central.js");
+const { expandUpce, isValidGtin, productFromFoodDataCentral, volumeFromText } = require("../food-data-central.js");
 
 test("expands valid UPC-E codes and rejects invalid checksums", () => {
   assert.equal(expandUpce("04252614"), "042100005264");
   assert.equal(expandUpce("04252615"), null);
+});
+
+test("validates GTIN check digits and accepted barcode lengths", () => {
+  for (const code of ["04252614", "4006381333931", "5901234123457", "10012345000017"]) {
+    assert.equal(isValidGtin(code), true, `${code} should be valid`);
+  }
+  for (const code of ["12345678", "4006381333932", "1234567890123", "1234567890"]) {
+    assert.equal(isValidGtin(code), false, `${code} should be rejected`);
+  }
 });
 
 test("keeps USDA food nutrient values on their per-100-gram basis", () => {

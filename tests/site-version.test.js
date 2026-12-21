@@ -59,7 +59,7 @@ test("successful recovery removes the marker so a later mismatch can retry", () 
 test("all local application styles and scripts have a common cache version", () => {
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   const urls = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css)(?:\?[^"]*)?)"/g)].map((match) => match[1]);
-  assert.equal(urls.length, 9);
+  assert.equal(urls.length, 10);
   const versions = urls.map((url) => new URL(url, "https://example.com/").searchParams.get("v"));
   assert.ok(versions.every((version) => version && version === versions[0]));
 });

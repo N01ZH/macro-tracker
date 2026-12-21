@@ -175,10 +175,10 @@ test("existing logged Wave water displays its barcode-based protein estimate", (
     { id: "1", date: state.date, name: "Pear & Lime", brand: "Wave", barcode: "7350160440028",
       ingredients: "", amount: 330, calories: 79.2, protein: 19.8, carbs: 0, fat: 0 }
   ]; render();`, context);
-  assert.match(elements.get("food-list").children[0].innerHTML, /lower-quality estimate/);
+  assert.match(elements.get("food-list").children[0].innerHTML, /Lower-quality protein estimate/);
   assert.match(elements.get("protein-quality-summary").textContent, /20 g estimated lower-quality/);
   vm.runInContext(`state.entries[0] = { ...state.entries[0], name: "Lemon/Lime", barcode: "7350160440035" }; render();`, context);
-  assert.match(elements.get("food-list").children[0].innerHTML, /lower-quality estimate/);
+  assert.match(elements.get("food-list").children[0].innerHTML, /Lower-quality protein estimate/);
   assert.match(elements.get("protein-quality-summary").textContent, /20 g estimated lower-quality/);
 });
 
