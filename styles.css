@@ -161,6 +161,13 @@ footer span:last-child { text-align: right; font-size: 9px; font-weight: 700; le
 #food-modal .modal { flex-shrink: 0; margin: auto 0; max-height: none; overflow: visible; }
 .food-mode-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
 .food-mode-choices .button { height: auto; min-height: 44px; }
+.restaurant-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.restaurant-choices label { position: relative; margin: 0; }
+.restaurant-choices input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.restaurant-choices span { display: grid; place-items: center; min-height: 44px; padding: 6px; text-align: center; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.restaurant-choices input:checked + span { border-color: var(--green); background: var(--green-pale); color: var(--ink); }
+.restaurant-choices input:focus-visible + span { outline: 2px solid var(--green); outline-offset: 2px; }
+#menu-source:not([hidden]) { display: inline-block; margin: 0 8px 8px 0; color: var(--ink); }
 :root[data-theme] .food-mode-choices .button[aria-pressed="true"] { border-color: var(--green); background: var(--green-pale); color: var(--ink); }
 .food-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
 .modal-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 22px; }
@@ -302,6 +309,13 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 .analytics-controls { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin: 18px 0 14px; }
 .range-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 9px; background: #edf2ec; }
 .analytics-view-tabs { margin-bottom: 18px; }
+.weight-chart { display: block; width: 100%; max-height: 320px; overflow: visible; }
+.weight-chart line, .weight-chart polyline { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.weight-target-line { stroke: var(--ink); stroke-dasharray: 5 5; opacity: .6; }
+.weight-measured-line { stroke: var(--green); }
+.weight-measured-point { fill: var(--green); }
+.weight-chart text { fill: var(--ink); font-size: 14px; }
+.weight-chart-dates { display: flex; justify-content: space-between; font-size: .85rem; margin-bottom: 12px; }
 .range-tab { min-height: 34px; padding: 0 15px; border: 0; border-radius: 7px; background: transparent; color: #758178; font-size: 13px; font-weight: 700; }
 .range-tab.active { background: white; color: var(--green-dark); box-shadow: 0 1px 3px #1d2c2812; }
 .metric-select-label { display: flex; align-items: center; gap: 9px; color: #768178; font-size: 13px; font-weight: 600; }

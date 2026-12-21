@@ -30,7 +30,7 @@ function createApp() {
   get("allergy-options").querySelectorAll = (selector) => selector === "input:checked" ? allergies.filter((input) => input.checked) : allergies;
   get("goal-setup-form").values = {
     birthDate: "1990-01-01", sex: "male", heightCm: "180", weightKg: "80",
-    activityLevel: "moderate", trainingType: "strength", weightGoal: "maintain",
+    activityLevel: "moderate", trainingType: "strength", targetWeightKg: "80",
   };
   const context = vm.createContext({
     window: { MacroMateSupabase: { peekSession: () => null }, MacroMateGoalTargets: goalTargets },
@@ -51,7 +51,7 @@ function createApp() {
     ['byId("change-allergies").addEventListener', 'byId("change-weight").addEventListener'],
     ['byId("change-weight").addEventListener', 'document.querySelectorAll("[data-close]")'],
     ['byId("goals-form").addEventListener', 'byId("account-auth-form").addEventListener'],
-    ['byId("goal-setup-form").addEventListener("change"', 'byId("food-list").addEventListener'],
+    ['byId("goal-setup-form").addEventListener("submit"', 'byId("food-list").addEventListener'],
   ];
   for (const [start, end] of sections) {
     const from = source.indexOf(start);
@@ -331,35 +331,42 @@ test("theme preferences survive initialization and removed themes migrate safely
   }
 });
 
-test("choosing sex switches appearance while midpoint and other fields leave it alone", () => {
+test("saving a goal profile does not change appearance", () => {
   const app = createApp();
   const form = app.get("goal-setup-form");
   vm.runInContext('setTheme("plain")', app.context);
-  trigger(form, "change", { name: "sex", value: "female" });
-  assert.equal(app.context.document.documentElement.dataset.theme, "girly");
-  assert.equal(app.stored.get("macromate.theme"), "girly");
-  trigger(form, "change", { name: "sex", value: "male" });
-  assert.equal(app.context.document.documentElement.dataset.theme, "light");
-  assert.deepEqual(app.themes.filter((input) => input.checked).map((input) => input.value), ["light"]);
-  vm.runInContext('setTheme("plain")', app.context);
-  trigger(form, "change", { name: "sex", value: "unspecified" });
-  trigger(form, "change", { name: "trainingType", value: "female" });
+  trigger(form, "submit");
+  assert.equal(vm.runInContext("state.profile.sex", app.context), "male");
   assert.equal(app.context.document.documentElement.dataset.theme, "plain");
   vm.runInContext("initializeTheme()", app.context);
   assert.equal(app.context.document.documentElement.dataset.theme, "plain");
 });
 
-test("weight updates recompute goals and retain allergy preferences", () => {
+test("logging a weigh-in recalculates personalized goals and preserves profile preferences", () => {
   const app = createApp();
   vm.runInContext(`state.profile = { birthDate:"1990-01-01", sex:"male", heightCm:180,
-    weightKg:80, activityLevel:"moderate", trainingType:"strength", weightGoal:"maintain",
+    weightKg:80, activityLevel:"moderate", trainingType:"strength", targetWeightKg:80,
     allergies:["milk"] }`, app.context);
   trigger(app.get("change-weight"), "click");
   app.get("weight-form").elements.weightKg.value = "90";
   trigger(app.get("weight-form"), "submit");
   assert.equal(vm.runInContext("state.profile.weightKg", app.context), 90);
-  assert.equal(vm.runInContext("state.goals.protein", app.context), 144);
+  assert.equal(vm.runInContext("state.goals.protein", app.context), 180);
+  assert.equal(vm.runInContext("state.profile.targetWeightKg", app.context), 80);
+  assert.equal(vm.runInContext("state.profile.weightHistory[state.date]", app.context), 90);
   assert.equal(vm.runInContext("state.profile.allergies[0]", app.context), "milk");
+});
+
+test("a weigh-in keeps manual goals when personalized setup was skipped", () => {
+  const app = createApp();
+  vm.runInContext(`state.goals = { calories: 1800, protein: 120, carbs: 200, fat: 60 };
+    state.profile = { goalSetupSkipped: true }`, app.context);
+  trigger(app.get("change-weight"), "click");
+  app.get("weight-form").elements.weightKg.value = "90";
+  trigger(app.get("weight-form"), "submit");
+  assert.equal(vm.runInContext("state.profile.weightKg", app.context), 90);
+  assert.equal(vm.runInContext("state.goals.protein", app.context), 120);
+  assert.equal(vm.runInContext("state.profile.weightHistory[state.date]", app.context), 90);
 });
 
 test("saving or skipping profile setup preserves allergies", () => {
@@ -367,6 +374,8 @@ test("saving or skipping profile setup preserves allergies", () => {
   vm.runInContext('state.profile = { allergies: ["peanuts"] }', app.context);
   trigger(app.get("goal-setup-form"), "submit");
   assert.equal(vm.runInContext("state.profile.allergies[0]", app.context), "peanuts");
+  assert.equal(vm.runInContext("state.profile.targetWeightKg", app.context), 80);
+  assert.equal(vm.runInContext("state.profile.weightHistory[state.date]", app.context), 80);
   trigger(app.get("skip-goal-setup"), "click");
   assert.equal(vm.runInContext("state.profile.allergies[0]", app.context), "peanuts");
 });

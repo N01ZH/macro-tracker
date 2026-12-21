@@ -7,16 +7,17 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261217-49">
-    <script src="supabase-config.js?v=20261217-49" defer></script>
-    <script src="username-utils.js?v=20261217-49" defer></script>
-    <script src="supabase-client.js?v=20261217-49" defer></script>
-    <script src="goal-targets.js?v=20261217-49" defer></script>
-    <script src="protein-quality.js?v=20261217-49" defer></script>
-    <script src="food-data-central.js?v=20261217-49" defer></script>
-    <script src="localization.js?v=20261217-49" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261217-49" defer></script>
-    <script src="app.js?v=20261217-49" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261221-50">
+    <script src="supabase-config.js?v=20261221-50" defer></script>
+    <script src="username-utils.js?v=20261221-50" defer></script>
+    <script src="supabase-client.js?v=20261221-50" defer></script>
+    <script src="goal-targets.js?v=20261221-50" defer></script>
+    <script src="protein-quality.js?v=20261221-50" defer></script>
+    <script src="food-data-central.js?v=20261221-50" defer></script>
+    <script src="localization.js?v=20261221-50" defer></script>
+    <script src="restaurant-menus.js?v=20261221-50" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261221-50" defer></script>
+    <script src="app.js?v=20261221-50" defer></script>
   </head>
   <body>
     <div class="black-pattern theme-art" aria-hidden="true">
@@ -367,16 +368,17 @@
                   <small>Sex selection is used only for the calorie estimate; the midpoint option uses an average value. It does not change the app's appearance.</small>
                 </label>
               </div>
+              <label>Height (cm)<input name="heightCm" type="number" min="100" max="250" step="0.5" required></label>
               <div class="form-grid">
-                <label>Height (cm)<input name="heightCm" type="number" min="100" max="250" step="0.5" required></label>
-                <label>Weight (kg)<input name="weightKg" type="number" min="30" max="350" step="0.1" required></label>
+                <label>Current weight (kg)<input name="weightKg" type="number" min="30" max="350" step="0.1" required></label>
+                <label>Target weight (kg)<input name="targetWeightKg" type="number" min="30" max="350" step="0.1" placeholder="80" required></label>
               </div>
-              <label>Everyday activity level
+              <label>How often do you train?
                 <select name="activityLevel" required>
-                  <option value="sedentary">Mostly sitting</option>
-                  <option value="light">Light activity</option>
-                  <option value="moderate">Moderately active</option>
-                  <option value="high">Very active</option>
+                  <option value="sedentary">Less than once a week</option>
+                  <option value="light">1–2 times a week</option>
+                  <option value="moderate">3–4 times a week</option>
+                  <option value="high">5 or more times a week</option>
                 </select>
               </label>
               <label>Training type
@@ -387,14 +389,7 @@
                   <option value="sports">Sports / team training</option>
                 </select>
               </label>
-              <label>Goal
-                <select name="weightGoal" required>
-                  <option value="maintain">Maintain weight</option>
-                  <option value="lose">Lose weight</option>
-                  <option value="gain">Gain weight</option>
-                </select>
-              </label>
-              <p class="form-note">General estimates only, not medical advice. For adults; if you're under 18, skip this and set goals manually. Calories use age, height, weight, sex and activity, then adjust by 250 kcal for weight change. Protein uses 1.2–1.6 g/kg based on training; fat is about 30% of calories and carbs fill the remainder. These are starting points you can edit.</p>
+              <p class="form-note">For adults only. Your target weight determines whether the estimate adds or subtracts 250 kcal. Use the same weight in both fields to maintain. Protein ranges from 1.2 to 2.0 g/kg of current weight based on training type. These are editable starting estimates, not medical advice.</p>
               <p class="form-error" id="goal-setup-error" role="alert"></p>
               <div class="account-actions">
                 <button class="button button-primary" type="submit">Calculate my goals</button>
@@ -402,13 +397,13 @@
                 <button class="button button-secondary" id="cancel-goal-profile-edit" type="button" hidden>Cancel</button>
               </div>
             </form>
-          </section>
           <div id="weight-section" class="weight-section" hidden>
-            <strong>Weight: <span id="current-weight"></span> kg</strong>
-            <button class="button button-secondary button-wide" id="change-weight" type="button">Change weight</button>
+            <strong id="current-weight"></strong>
+            <strong id="target-weight"></strong>
+            <button class="button button-secondary button-wide" id="change-weight" type="button">Log weight</button>
             <form id="weight-form" hidden>
-              <label>Weight (kg)<input name="weightKg" type="number" min="30" max="350" step="0.1" required></label>
-              <p class="form-note">Saving recalculates estimated goals and replaces manual targets.</p>
+              <label>Current weight (kg)<input name="weightKg" type="number" min="30" max="350" step="0.1" required></label>
+              <p class="form-note">One weigh-in per day. Saving recalculates your estimated goals from the new weight and replaces manual targets.</p>
               <p class="form-error" id="weight-error" role="alert"></p>
               <div class="account-actions">
                 <button class="button button-primary" type="submit">Save weight</button>
@@ -416,6 +411,7 @@
               </div>
             </form>
           </div>
+          </section>
           <form id="goals-form">
             <h3 class="daily-goals-title">Daily goals</h3>
             <p class="form-note">Manual daily targets are independent; rounded macro targets may not add up exactly to the calorie goal.</p>
@@ -462,6 +458,7 @@
           <div class="range-tabs analytics-view-tabs" role="group" aria-label="Analytics view">
             <button class="range-tab active" id="analytics-standard-button" type="button" aria-pressed="true">Nutrition analytics</button>
             <button class="range-tab" id="analytics-ultra-button" type="button" aria-pressed="false">Ultra macro</button>
+            <button class="range-tab" id="analytics-weight-button" type="button" aria-pressed="false">Weight goals</button>
           </div>
           <div id="analytics-standard-view">
           <div class="tab-intro">
@@ -512,6 +509,23 @@
             <p class="analytics-note" id="ultra-status" role="status" aria-live="polite">Information may be incomplete. Custom products and foods without barcodes may not have details.</p>
             <div class="analytics-summary" id="ultra-results"></div>
           </section>
+          <section id="analytics-weight-view" hidden>
+            <div class="tab-intro">
+              <h2>Weight goals</h2>
+              <p>Log your weight in Goals. The dashed line is your target weight, not a prediction.</p>
+            </div>
+            <div class="analytics-summary" id="weight-progress-summary"></div>
+            <div class="card chart-card">
+              <h3>Weight history</h3>
+              <div id="weight-progress-chart"></div>
+              <details id="weight-history-details" hidden>
+                <summary>View weigh-ins</summary>
+                <ul id="weight-history-list"></ul>
+              </details>
+            </div>
+            <p class="analytics-note">Calorie comparison uses your current daily goal and the last 30 completed days with food logged. Today and unlogged days are excluded.</p>
+            <div class="analytics-summary" id="weight-calorie-summary"></div>
+          </section>
         </section>
 
         <section id="chatgpt-panel" class="main-panel" role="tabpanel" aria-labelledby="main-tab-chatgpt" data-main-panel="chatgpt" hidden>
@@ -521,7 +535,7 @@
             <p>Choose a period and review your summary before sharing it with ChatGPT.</p>
           </div>
           <div class="card chatgpt-card">
-            <p>This includes your saved date of birth, age, sex, height, weight, activity, training, weight goal, allergies and nutrition goals. Food summaries include names, amounts, nutrition and available ingredients; lifetime statistics contain totals only. Account details and login credentials are excluded.</p>
+            <p>This includes your saved date of birth, age, sex, height, current and target weight, training frequency and type, allergies and nutrition goals. Weight history, account details and login credentials are excluded. Food summaries include names, amounts, nutrition and available ingredients; lifetime food statistics contain totals only.</p>
             <p>This can contain sensitive health information. Review or edit it below. The button copies your text and opens ChatGPT; nothing is sent automatically. Paste and send it there only if you choose to share it with OpenAI. If copying fails, return here and copy the text manually.</p>
             <div class="summary-options" role="group" aria-label="Summary period">
               <button type="button" class="summary-option" data-summary-scope="week" aria-pressed="false">Last 7 days</button>
@@ -597,24 +611,25 @@
             <button class="button button-secondary" id="food-mode-fast-food" type="button" aria-pressed="false">Fast food</button>
           </div>
           <fieldset id="food-fast-food-fields" class="food-fields" hidden disabled>
-            <label>Restaurant
-              <select name="restaurant" required>
-                <option value="">Choose a restaurant</option>
-                <option value="Max">Max</option>
-                <option value="McDonald's">McDonald's</option>
-                <option value="Mr York">Mr York</option>
-                <option value="KFC">KFC</option>
-                <option value="ChopChop">ChopChop</option>
-                <option value="Burger King">Burger King</option>
-              </select>
-            </label>
+            <legend>Choose a restaurant</legend>
+            <div class="restaurant-choices">
+              <label><input type="radio" name="restaurant" value="Max" required><span>MAX</span></label>
+              <label><input type="radio" name="restaurant" value="McDonald's"><span>McDonald's</span></label>
+              <label><input type="radio" name="restaurant" value="Mr York"><span>Mister York</span></label>
+              <label><input type="radio" name="restaurant" value="KFC"><span>KFC</span></label>
+              <label><input type="radio" name="restaurant" value="ChopChop"><span>ChopChop</span></label>
+              <label><input type="radio" name="restaurant" value="Burger King"><span>Burger King</span></label>
+            </div>
           </fieldset>
           <fieldset id="food-name-fields" class="food-fields" hidden disabled>
             <label>Food name<input name="name" required maxlength="100" placeholder="e.g. Greek yogurt"></label>
           </fieldset>
           <div id="food-search-section" hidden>
             <button class="button button-secondary button-wide" id="food-search-button" type="button">Search products</button>
-            <p class="form-note">Search sends the food name to Open Food Facts or, if unavailable, USDA. Results are limited to products listed for Sweden. Fast-food coverage is incomplete and is not an official restaurant menu; check the current label.</p>
+            <p class="form-note" id="product-search-note">Search sends the food name to Open Food Facts or, if unavailable, USDA. Results are limited to products listed for Sweden. Check the label.</p>
+            <p class="form-note" id="menu-search-note" hidden>This is a selection of Swedish menu items. Sides and drinks are separate unless the item says otherwise. Check the restaurant for current nutrition and allergens.</p>
+            <a id="menu-source" target="_blank" rel="noopener noreferrer" hidden>Restaurant product information</a>
+            <button class="button button-secondary" id="menu-custom" type="button" hidden>Enter menu item manually</button>
             <p class="account-message" id="food-search-status" role="status" aria-live="polite"></p>
             <div id="food-search-results"></div>
           </div>
@@ -640,7 +655,7 @@
               <label>Carbs<span data-food-basis> / 100 g</span><input name="carbs" type="number" min="0" max="100" step="any" placeholder="0" required></label>
               <label>Fat<span data-food-basis> / 100 g</span><input name="fat" type="number" min="0" max="100" step="any" placeholder="0" required></label>
             </div>
-            <p class="form-note">Enter nutrition values per 100 g or 100 ml as shown. We'll adjust them to your portion.</p>
+            <p class="form-note" id="food-nutrition-note">Enter nutrition values per 100 g or 100 ml as shown. We'll adjust them to your portion.</p>
           </fieldset>
           <p class="form-error" id="food-form-error" role="alert"></p>
           <button class="button button-primary button-wide" id="food-submit-button" type="submit" hidden>Add to today's log</button>

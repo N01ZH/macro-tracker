@@ -8,7 +8,6 @@ const SUPABASE_SESSION_STORAGE_KEY = "macromate.supabase.session";
 const DEFAULT_GOALS = { calories: 2000, protein: 150, carbs: 220, fat: 65 };
 const MACROS = ["protein", "carbs", "fat"];
 const OPEN_FOOD_FACTS_FIELDS = "code,product_name,product_name_en,abbreviated_product_name,brands,countries_tags,ingredients_text,ingredients_text_en,ingredients_text_sv,ingredients_text_de,ingredients_text_fr,ingredients_text_es,ingredients_text_it,ingredients_text_nl,ingredients_text_da,ingredients_text_fi,ingredients_text_nb,ingredients_tags,allergens_tags,traces_tags,nutriments,nutrition_data_per,quantity,product_quantity,product_quantity_unit,serving_size,image_front_small_url,image_url";
-const PROFILE_PROTEIN_FACTORS = { general: 1.2, endurance: 1.4, strength: 1.6, sports: 1.6 };
 const ALLERGENS = [
   { id: "milk", label: "Milk", tags: ["en:milk"], words: /\b(milk|whey|casein|lactose)\b/i },
   { id: "eggs", label: "Eggs", tags: ["en:eggs"], words: /\beggs?\b/i },
@@ -133,6 +132,7 @@ let foodSearchGeneration = 0;
 const foodSearchCache = new Map();
 let selectedManualProduct = null;
 let foodFormMode = null;
+let foodFormUnit = "g";
 let cameraScanner = null;
 let cameraStarting = false;
 let cameraStopping = null;
@@ -159,6 +159,7 @@ let editingGoalProfile = false;
 let editingAllergies = false;
 let analyticsRange = "week";
 let analyticsMetric = "all";
+let analyticsView = "standard";
 let summaryScope = null;
 let summaryValid = false;
 let summaryUltraSignature = null;
@@ -959,12 +960,15 @@ function renderGoalSetupForm() {
   byId("cancel-goal-profile-edit").hidden = !editingGoalProfile;
   byId("skip-goal-setup").hidden = hasSavedProfile;
   byId("weight-section").hidden = !hasSavedProfile || editingGoalProfile;
-  if (hasSavedProfile) byId("current-weight").textContent = String(profile.weightKg);
+  if (hasSavedProfile) {
+    byId("current-weight").textContent = `${appText("Current weight")}: ${formatWeight(profile.weightKg)}`;
+    byId("target-weight").textContent = `${appText("Target weight")}: ${formatWeight(profile.targetWeightKg)}`;
+  }
   byId("weight-form").hidden = true;
   byId("change-weight").hidden = false;
   renderAllergySettings();
   if (showForm && profile) {
-    for (const key of ["birthDate", "sex", "heightCm", "weightKg", "activityLevel", "trainingType", "weightGoal"]) {
+    for (const key of ["birthDate", "sex", "heightCm", "weightKg", "targetWeightKg", "activityLevel", "trainingType"]) {
       if (profile[key] !== undefined && form.elements[key]) form.elements[key].value = profile[key];
     }
   }
@@ -1078,12 +1082,7 @@ function calculateAgeFromBirthDate(birthDate, today = new Date()) {
 function calculateProfileGoals(profile, today = new Date()) {
   const age = calculateAgeFromBirthDate(profile.birthDate, today);
   if (age === null || age < 18) return null;
-  const goals = window.MacroMateGoalTargets.calculateNutritionGoals({ ...profile, age });
-  const proteinFactor = PROFILE_PROTEIN_FACTORS[profile.trainingType];
-  if (!goals || !proteinFactor) return null;
-  goals.protein = Math.round(Number(profile.weightKg) * proteinFactor);
-  goals.carbs = Math.max(0, Math.round((goals.calories - (goals.protein * 4) - (goals.fat * 9)) / 4));
-  return goals;
+  return window.MacroMateGoalTargets.calculateNutritionGoals({ ...profile, age });
 }
 
 function refreshAgeAdjustedGoals() {
@@ -1224,14 +1223,64 @@ function renderUltra() {
 }
 
 function selectAnalyticsView(view) {
-  const ultra = view === "ultra";
-  byId("analytics-standard-view").hidden = ultra;
-  byId("analytics-ultra-view").hidden = !ultra;
-  for (const [id, active] of [["analytics-standard-button", !ultra], ["analytics-ultra-button", ultra]]) {
-    byId(id).classList.toggle("active", active);
-    byId(id).setAttribute("aria-pressed", String(active));
+  analyticsView = view;
+  for (const name of ["standard", "ultra", "weight"]) {
+    const active = name === view;
+    byId(`analytics-${name}-view`).hidden = !active;
+    const button = byId(`analytics-${name}-button`);
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
   }
-  if (ultra) renderUltra();
+  if (view === "ultra") renderUltra();
+  if (view === "weight") renderWeightProgress();
+}
+
+function formatWeight(weight, signed = false) {
+  return Number.isFinite(weight)
+    ? `${weight.toLocaleString(appLocale(), { maximumFractionDigits: 1, signDisplay: signed ? "exceptZero" : "auto" })} kg`
+    : "—";
+}
+
+function renderWeightProgress() {
+  const { weights, current, target, change, remaining, loggedDays, daysOver, averageDelta } =
+    window.MacroMateGoalTargets.weightGoalProgress(state.profile, state.date, allFoodEntries(), state.goals.calories);
+  const stats = (items) => items.map(([label, value]) =>
+    `<article class="analytics-stat"><span>${appText(label)}</span><strong>${value}</strong></article>`).join("");
+  byId("weight-progress-summary").innerHTML = stats([
+    ["Current weight", formatWeight(current)],
+    ["Target weight", formatWeight(target)],
+    ["Change since first weigh-in", formatWeight(change, true)],
+    ["Change needed to reach target", formatWeight(remaining, true)],
+  ]);
+  byId("weight-calorie-summary").innerHTML = stats([
+    ["Days with food logged", fmt(loggedDays)],
+    ["Days over calorie goal", loggedDays ? fmt(daysOver) : "—"],
+    ["Average daily difference from goal", averageDelta === null ? "—"
+      : `${Math.round(averageDelta).toLocaleString(appLocale(), { signDisplay: "exceptZero" })} kcal`],
+  ]);
+  byId("weight-history-details").hidden = !weights.length;
+  byId("weight-history-list").innerHTML = weights.slice().reverse().map(([date, weight]) =>
+    `<li>${dateLabel(dateFromKey(date), { dateStyle: "medium" })} · ${formatWeight(weight)}</li>`).join("");
+  const chart = byId("weight-progress-chart");
+  if (!weights.length) {
+    chart.textContent = appText("Log your first weigh-in to start the chart.");
+    return;
+  }
+  const values = weights.map(([, weight]) => weight);
+  if (target !== null) values.push(target);
+  const low = values.reduce((min, value) => Math.min(min, value)) - 1;
+  const high = values.reduce((max, value) => Math.max(max, value)) + 1;
+  const y = (weight) => 24 + 160 * (high - weight) / (high - low);
+  const first = Date.parse(weights[0][0]);
+  const span = Date.parse(weights.at(-1)[0]) - first;
+  const points = weights.map(([date, weight]) => [span ? 16 + 448 * (Date.parse(date) - first) / span : 240, y(weight)]);
+  const targetLine = target === null ? "" : `<line class="weight-target-line" x1="16" x2="464" y1="${y(target)}" y2="${y(target)}"/>
+    <text x="464" y="${y(target) - 8}" text-anchor="end">${appText("Target weight")}: ${formatWeight(target)}</text>`;
+  chart.innerHTML = `<svg class="weight-chart" viewBox="0 0 480 208" role="img" aria-label="${appText("Weight history chart")}">
+    ${targetLine}<polyline class="weight-measured-line" points="${points.map((point) => point.join(",")).join(" ")}"/>
+    ${points.map(([x, ordinate]) => `<circle class="weight-measured-point" cx="${x}" cy="${ordinate}" r="4"/>`).join("")}
+  </svg><div class="weight-chart-dates"><span>${dateLabel(dateFromKey(weights[0][0]), { dateStyle: "medium" })}</span>${span
+    ? `<span>${dateLabel(dateFromKey(weights.at(-1)[0]), { dateStyle: "medium" })}</span>` : ""}</div>`;
 }
 
 function buildChatGPTSummary() {
@@ -1250,7 +1299,7 @@ function buildChatGPTSummary() {
     return parsed.toLocaleString("en-US", { maximumFractionDigits: 2 });
   };
   const labels = {
-    sedentary: "mostly sitting", light: "light activity", moderate: "moderately active", high: "very active",
+    sedentary: "less than once a week", light: "1–2 times a week", moderate: "3–4 times a week", high: "5 or more times a week",
     general: "no structured training", endurance: "endurance", strength: "strength training", sports: "sports",
     maintain: "maintain weight", lose: "lose weight", gain: "gain weight", unspecified: "unspecified",
   };
@@ -1266,7 +1315,8 @@ function buildChatGPTSummary() {
     "PROFILE",
     `Age: ${value(age)}; date of birth: ${value(profile.birthDate)}; sex used for estimates: ${describe(profile.sex)}.`,
     `Height: ${quantity(profile.heightCm)} cm; weight: ${quantity(profile.weightKg)} kg.`,
-    `Activity: ${describe(profile.activityLevel)}; training: ${describe(profile.trainingType)}; goal: ${describe(profile.weightGoal)}.`,
+    `Training frequency: ${describe(profile.activityLevel)}; training: ${describe(profile.trainingType)}; ${Number.isFinite(profile.targetWeightKg)
+      ? `target weight: ${quantity(profile.targetWeightKg)} kg` : `goal: ${describe(profile.weightGoal)}`}.`,
     `Selected allergies: ${allergies}.`,
     "",
     "DAILY GOALS",
@@ -1574,6 +1624,7 @@ function render() {
     warning.textContent = "Saved data could not be read or migrated. The original data has not been overwritten. Contact support before changing or reloading this device.";
   }
   refreshAgeAdjustedGoals();
+  if (analyticsView === "weight") renderWeightProgress();
   renderAdvice();
   const date = new Date(`${state.date}T12:00:00`);
   byId("today-label").textContent = `Today, ${dateLabel(date, { month: "short", day: "numeric" })}`;
@@ -1632,7 +1683,8 @@ function render() {
   list.replaceChildren(...state.entries.map((entry) => {
     const row = document.createElement("div");
     row.className = "food-entry";
-    const unit = entry.unit === "ml" ? "ml" : "g";
+    const unit = entry.unit === "portion" ? appText("portions") : entry.unit === "ml" ? "ml" : "g";
+    const amount = entry.unit === "portion" ? Number(entry.amount).toLocaleString(appLocale(), { maximumFractionDigits: 2 }) : fmt(entry.amount);
     const quality = window.MacroTrackerProteinQuality.estimateProteinQuality({
       name: entry.name,
       brand: entry.brand,
@@ -1648,7 +1700,7 @@ function render() {
       if (assessment.possible.length) badge += '<span class="allergen-badge allergen-badge-possible" title="Possible ingredient or trace match. Check the package.">Possible allergen</span>';
     }
     row.innerHTML = `
-      <div class="food-name"><strong data-user-content="true"></strong><span>${fmt(entry.amount)} ${unit}${entry.brand ? ` · ${escapeHtml(entry.brand)}` : ""}${quality.quality === "low" ? ` · <em class="quality-warning" title="${escapeHtml(quality.reason)}">Lower-quality protein estimate</em>` : quality.quality === "complete" ? ` · <em class="quality-complete" title="${escapeHtml(quality.reason)}">Complete protein source estimate</em>` : Number(entry.protein) > 0 ? ` · <em class="quality-unknown" title="${escapeHtml(quality.reason)}">Protein quality unknown</em>` : ""}</span>${badge}</div>
+      <div class="food-name"><strong data-user-content="true"></strong><span>${amount} ${unit}${entry.brand ? ` · ${escapeHtml(entry.brand)}` : ""}${quality.quality === "low" ? ` · <em class="quality-warning" title="${escapeHtml(quality.reason)}">Lower-quality protein estimate</em>` : quality.quality === "complete" ? ` · <em class="quality-complete" title="${escapeHtml(quality.reason)}">Complete protein source estimate</em>` : Number(entry.protein) > 0 ? ` · <em class="quality-unknown" title="${escapeHtml(quality.reason)}">Protein quality unknown</em>` : ""}</span>${badge}</div>
       <div class="food-stat"><strong>${fmt(entry.calories)}</strong><span>kcal</span></div>
       <div class="food-stat"><strong>${fmt(entry.protein)} g</strong><span>protein</span></div>
       <div class="food-stat"><strong>${fmt(entry.carbs)} g</strong><span>carbs</span></div>
@@ -1754,7 +1806,7 @@ function showToast(message) {
 
 function addEntry(product, amount) {
   rolloverDate();
-  const ratio = amount / 100;
+  const ratio = amount / (product.unit === "portion" ? 1 : 100);
   const entry = {
     id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
     date: state.date,
@@ -1805,9 +1857,10 @@ function openEditFoodForm(entry) {
   form.elements.ingredients.value = entry.ingredients || "";
   form.elements.proteinQuality.value = entry.proteinQualityOverride || "auto";
   form.elements.amount.value = entry.amount;
-  setFoodFormUnit(entry.unit === "ml" ? "ml" : "g");
+  setFoodFormUnit(["ml", "portion"].includes(entry.unit) ? entry.unit : "g");
+  const basis = foodFormUnit === "portion" ? 1 : 100;
   for (const key of ["calories", ...MACROS]) {
-    form.elements[key].value = (Number(entry[key]) * 100 / Number(entry.amount)).toFixed(1);
+    form.elements[key].value = (Number(entry[key]) * basis / Number(entry.amount)).toFixed(1);
   }
   byId("food-modal-title").textContent = "Edit food";
   byId("food-submit-button").textContent = "Save changes";
@@ -1816,6 +1869,7 @@ function openEditFoodForm(entry) {
 }
 
 function updateFoodEntry(entry, product, amount) {
+  const basis = product.unit === "portion" ? 1 : 100;
   const updated = {
     ...entry,
     name: product.name,
@@ -1830,12 +1884,12 @@ function updateFoodEntry(entry, product, amount) {
     && (entry.unit || "g") === (product.unit || "g")
     && Number(entry.amount) > 0
     && ["calories", ...MACROS].every((key) =>
-      Number(product[key]) === Number((Number(entry[key]) * 100 / Number(entry.amount)).toFixed(1)));
+      Number(product[key]) === Number((Number(entry[key]) * basis / Number(entry.amount)).toFixed(1)));
   if (!sameProduct) {
     delete updated.ultraNutrients;
     delete updated.ultraBasis;
   }
-  for (const key of ["calories", ...MACROS]) updated[key] = product[key] * amount / 100;
+  for (const key of ["calories", ...MACROS]) updated[key] = product[key] * amount / basis;
   return updated;
 }
 
@@ -1867,10 +1921,12 @@ function updateFoodFormVisibility() {
   byId("food-name-fields").hidden = !hasMode;
   byId("food-name-fields").disabled = !hasMode;
   byId("food-search-section").hidden = !showSearch;
+  byId("product-search-note").hidden = isFastFood;
+  byId("menu-search-note").hidden = !isFastFood;
   byId("food-search-button").textContent = appText(isFastFood ? "Search menu" : "Search products");
   byId("food-amount-field").hidden = !showNutrition;
   byId("food-form").elements.amount.disabled = !showNutrition;
-  byId("food-custom-details").hidden = foodFormMode !== "custom" && foodFormMode !== "edit";
+  byId("food-custom-details").hidden = foodFormMode !== "custom" && foodFormMode !== "edit" && !selectedManualProduct?.needsManualNutrition;
   byId("food-nutrition-fields").hidden = !showNutrition;
   byId("food-nutrition-fields").disabled = !showNutrition;
   byId("food-submit-button").hidden = !showNutrition;
@@ -1883,36 +1939,29 @@ function setFoodFormMode(mode) {
   byId("food-search-results").replaceChildren();
   byId("food-search-status").textContent = "";
   byId("food-search-button").disabled = false;
+  byId("menu-source").hidden = true;
+  byId("menu-custom").hidden = true;
   byId("food-form").elements.restaurant.value = "";
+  setFoodFormUnit("g");
   resetFormError("food-form-error");
   updateFoodFormVisibility();
 }
 
 function setFoodFormUnit(unit) {
-  byId("food-amount-label").textContent = `Amount (${unit})`;
+  foodFormUnit = unit;
+  const portion = unit === "portion";
+  byId("food-amount-label").textContent = appText(portion ? "Amount (portions)" : `Amount (${unit})`);
+  byId("food-nutrition-note").textContent = appText(portion
+    ? "Enter nutrition values for one portion. We'll adjust them to the amount you ate."
+    : "Enter nutrition values per 100 g or 100 ml as shown. We'll adjust them to your portion.");
+  const fields = byId("food-form").elements;
+  fields.amount.min = portion ? "0.01" : "1";
+  fields.amount.max = portion ? "100" : "5000";
+  fields.calories.max = portion ? "5000" : "1000";
+  for (const key of MACROS) fields[key].max = portion ? "500" : "100";
   document.querySelectorAll("[data-food-basis]").forEach((label) => {
-    label.textContent = ` / 100 ${unit}`;
+    label.textContent = portion ? ` ${appText("per portion")}` : ` / 100 ${unit}`;
   });
-}
-
-function normalizeRestaurantName(value) {
-  return String(value || "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
-}
-
-function matchesFastFoodRestaurant(product, restaurant) {
-  if (!restaurant) return true;
-  const brand = normalizeRestaurantName(product.brand);
-  const name = normalizeRestaurantName(product.name);
-  const key = normalizeRestaurantName(restaurant);
-  const aliases = {
-    max: ["max", "maxburgers"],
-    mcdonalds: ["mcdonalds", "mcdonald"],
-    mryork: ["mryork"],
-    kfc: ["kfc", "kentuckyfriedchicken"],
-    chopchop: ["chopchop"],
-    burgerking: ["burgerking"],
-  }[key] || [key];
-  return aliases.some((alias) => brand.includes(alias) || name.startsWith(alias));
 }
 
 function renderFoodSearchOptions(products) {
@@ -1939,7 +1988,9 @@ function renderFoodSearchOptions(products) {
     name.textContent = product.name;
     const description = document.createElement("span");
     description.dataset.userContent = "true";
-    description.textContent = `${product.brand || appText("Brand unavailable")} · ${product.packageLabel || appText("Size unavailable")}`;
+    description.textContent = product.unit === "portion"
+      ? product.needsManualNutrition ? appText("Nutrition must be entered manually") : `${fmt(product.calories)} kcal ${appText("per portion")}`
+      : `${product.brand || appText("Brand unavailable")} · ${product.packageLabel || appText("Size unavailable")}`;
     const estimate = window.MacroTrackerProteinQuality.estimateProteinQuality(product);
     const quality = document.createElement("span");
     quality.textContent = `${appText(estimate.quality === "low" ? "Lower-quality protein estimate" : estimate.quality === "complete" ? "Complete protein source estimate" : "Protein quality unknown")}: ${appText(estimate.reason)}`;
@@ -1951,20 +2002,16 @@ function renderFoodSearchOptions(products) {
   }
 }
 
-function displayFoodSearchResponse(response, restaurant) {
+function displayFoodSearchResponse(response) {
   const status = byId("food-search-status");
   const products = response.products || [];
   if (!products.length) {
-    status.textContent = appText(restaurant
-      ? `No ${restaurant} products with complete nutrition were found. Try another item or add it manually.`
-      : "No Swedish-listed products with complete nutrition were found. Try another name or enter the food manually.");
+    status.textContent = appText("No Swedish-listed products with complete nutrition were found. Try another name or enter the food manually.");
     return;
   }
   status.textContent = appText(response.fallback
     ? `Showing Swedish-listed products found through USDA.${response.incomplete ? " Some listings could not be checked." : ""} Check the package and allergens.`
-    : restaurant
-      ? `Showing products identified as ${restaurant}. Check the package and allergens.`
-      : "Showing products listed for Sweden. Check the package and allergens.");
+    : "Showing products listed for Sweden. Check the package and allergens.");
   renderFoodSearchOptions(products);
 }
 
@@ -1976,10 +2023,15 @@ function selectFoodSearchProduct(product) {
   form.elements.ingredients.value = product.ingredients;
   form.elements.proteinQuality.value = "auto";
   form.elements.amount.value = String(product.defaultAmount || 100);
-  for (const key of ["calories", ...MACROS]) form.elements[key].value = String(product[key]);
+  for (const key of ["calories", ...MACROS]) form.elements[key].value = String(product[key] ?? "");
   setFoodFormUnit(product.unit || "g");
   updateFoodFormVisibility();
   byId("food-search-results").replaceChildren();
+  if (product.unit === "portion") {
+    byId("food-search-status").textContent = appText(product.needsManualNutrition
+      ? "Enter nutrition per portion from the restaurant before adding." : "Check the number of portions before adding.");
+    return;
+  }
   const approximate = product.unit === "g" && product.volumeMl && product.defaultAmount
     ? " Volume is approximated as 1 g/ml." : "";
   byId("food-search-status").textContent = product.defaultAmount
@@ -1987,10 +2039,30 @@ function selectFoodSearchProduct(product) {
     : appText(`Selected ${product.name}. No single-portion amount was identified; enter your amount.`);
 }
 
+function searchRestaurantMenu() {
+  const form = byId("food-form");
+  const results = byId("food-search-results");
+  const status = byId("food-search-status");
+  const source = byId("menu-source");
+  const manual = byId("menu-custom");
+  selectedManualProduct = null;
+  updateFoodFormVisibility();
+  results.replaceChildren();
+  const menu = window.MacroTrackerRestaurantMenus?.searchRestaurant(form.elements.restaurant.value, form.elements.name.value.trim());
+  source.hidden = manual.hidden = !menu;
+  if (!menu) {
+    status.textContent = appText(window.MacroTrackerRestaurantMenus ? "Choose a restaurant first." : "The restaurant menu could not load. Use a custom product instead.");
+    return;
+  }
+  source.href = menu.source;
+  status.textContent = appText(menu.products.length ? "Choose a menu item or enter it manually." : "No matching menu items. Try another name or enter it manually.");
+  renderFoodSearchOptions(menu.products);
+}
+
 async function searchFoodProducts() {
+  if (foodFormMode === "fast-food") return searchRestaurantMenu();
   const form = byId("food-form");
   const query = form.elements.name.value.trim();
-  const restaurant = foodFormMode === "fast-food" ? form.elements.restaurant.value : "";
   const generation = ++foodSearchGeneration;
   const button = byId("food-search-button");
   const results = byId("food-search-results");
@@ -1998,32 +2070,27 @@ async function searchFoodProducts() {
   selectedManualProduct = null;
   updateFoodFormVisibility();
   results.replaceChildren();
-  if (foodFormMode === "fast-food" && !restaurant) {
-    status.textContent = appText("Choose a restaurant first.");
-    return;
-  }
   if (query.length < 2) {
     status.textContent = appText("Enter at least two characters to search.");
     return;
   }
-  const cacheKey = `${foodFormMode}:${restaurant}:${query.toLocaleLowerCase()}`;
+  const cacheKey = query.toLocaleLowerCase();
   const cached = foodSearchCache.get(cacheKey);
   if (cached && Date.now() - cached.fetchedAt < 120000) {
-    displayFoodSearchResponse(cached, restaurant);
+    displayFoodSearchResponse(cached);
     return;
   }
   button.disabled = true;
-  status.textContent = appText(foodFormMode === "fast-food" ? "Searching restaurant products…" : "Searching Open Food Facts…");
+  status.textContent = appText("Searching Open Food Facts…");
   let openFoodFactsError = null;
   try {
-    const searchQuery = restaurant ? `${restaurant} ${query}` : query;
     let products = [];
     let fallback = false;
     let incomplete = false;
     try {
       const url = new URL("https://world.openfoodfacts.org/cgi/search.pl");
       for (const [key, value] of Object.entries({
-        search_terms: searchQuery, search_simple: "1", action: "process", json: "1", page_size: "10", fields: OPEN_FOOD_FACTS_FIELDS,
+        search_terms: query, search_simple: "1", action: "process", json: "1", page_size: "10", fields: OPEN_FOOD_FACTS_FIELDS,
         tagtype_0: "countries", tag_contains_0: "contains", tag_0: "sweden",
       })) url.searchParams.set(key, value);
       const response = await fetch(url);
@@ -2034,8 +2101,7 @@ async function searchFoodProducts() {
       products = data.products
         .filter((product) => Array.isArray(product?.countries_tags) && product.countries_tags.includes("en:sweden"))
         .map((product) => productFromOpenFoodFacts({ product }, String(product.code || "")))
-        .filter((product) => product && matchesFastFoodRestaurant(product, restaurant))
-        .map((product) => restaurant && !product.brand ? { ...product, brand: restaurant } : product);
+        .filter(Boolean);
     } catch (error) {
       if (generation !== foodSearchGeneration) return;
       console.error("Could not search Open Food Facts:", error);
@@ -2046,7 +2112,7 @@ async function searchFoodProducts() {
       status.textContent = appText("Searching USDA and checking Swedish product listings…");
       const url = new URL("https://api.nal.usda.gov/fdc/v1/foods/search");
       url.searchParams.set("api_key", "DEMO_KEY");
-      url.searchParams.set("query", searchQuery);
+      url.searchParams.set("query", query);
       url.searchParams.set("dataType", "Branded");
       url.searchParams.set("pageSize", "10");
       const response = await fetch(url);
@@ -2062,9 +2128,7 @@ async function searchFoodProducts() {
       if (failures.length) console.error("Could not verify some Swedish product listings:", failures.map((result) => result.reason));
       incomplete = failures.length > 0;
       products = lookups.filter((result) => result.status === "fulfilled" && result.value?.countryTags?.includes("en:sweden"))
-        .map((result) => result.value)
-        .filter((product) => matchesFastFoodRestaurant(product, restaurant))
-        .map((product) => restaurant && !product.brand ? { ...product, brand: restaurant } : product);
+        .map((result) => result.value);
       if (failures.length && !products.length) throw new Error("Could not verify Swedish product listings.");
     }
     if (generation !== foodSearchGeneration) return;
@@ -2073,7 +2137,7 @@ async function searchFoodProducts() {
       if (foodSearchCache.size >= 20) foodSearchCache.delete(foodSearchCache.keys().next().value);
       foodSearchCache.set(cacheKey, searchResponse);
     }
-    displayFoodSearchResponse(searchResponse, restaurant);
+    displayFoodSearchResponse(searchResponse);
   } catch (error) {
     if (generation !== foodSearchGeneration) return;
     console.error("Could not search or verify Swedish products:", error);
@@ -2553,7 +2617,8 @@ byId("add-food-button").addEventListener("click", openAddFoodForm);
 
 if (["theme-choices", "theme-plain", "theme-light", "theme-girly", "goal-glow", "goal-arm", "goal-arm-under", "goal-arm-met", "account-signed-in-actions", "profile-form", "profile-country",
   "food-mode-choices", "food-mode-search", "food-mode-custom", "food-name-fields", "food-custom-details", "food-nutrition-fields",
-  "analytics-standard-view", "analytics-ultra-view", "analytics-standard-button", "analytics-ultra-button", "ultra-results", "ultra-status", "summary-ultra-controls", "summary-ultra-status",
+  "analytics-standard-view", "analytics-ultra-view", "analytics-standard-button", "analytics-ultra-button", "analytics-weight-view", "analytics-weight-button", "ultra-results", "ultra-status", "summary-ultra-controls", "summary-ultra-status",
+  "menu-source", "menu-custom", "food-nutrition-note", "weight-progress-chart", "target-weight",
   "country-summary", "country-suggestions", "change-country", "cancel-country", "goals-summary", "allergy-summary",
   "summary-calories", "summary-protein", "summary-carbs", "summary-fat",
   "change-allergies", "cancel-allergies"].some((id) => !byId(id))) {
@@ -2695,21 +2760,26 @@ byId("weight-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   if (!form.reportValidity()) return;
-  const profile = { ...state.profile, weightKg: Number(form.elements.weightKg.value) };
-  const goals = calculateProfileGoals(profile);
-  if (!goals) {
-    byId("weight-error").textContent = "Unable to calculate goals. Check your profile details.";
+  const weightKg = Number(form.elements.weightKg.value);
+  if (!window.MacroMateGoalTargets.isValidWeight(weightKg)) {
+    byId("weight-error").textContent = appText("Enter a weight between 30 and 350 kg.");
     return;
   }
-  profile.age = calculateAgeFromBirthDate(profile.birthDate);
-  profile.calculatedAge = profile.age;
-  state.profile = profile;
-  state.goals = goals;
+  const profile = { ...state.profile, weightKg };
+  // Personalized targets follow the current weight so protein stays at the chosen g/kg.
+  const goals = state.profile?.birthDate && !state.profile.goalSetupSkipped ? calculateProfileGoals(profile) : null;
+  if (goals) {
+    profile.age = calculateAgeFromBirthDate(profile.birthDate);
+    profile.calculatedAge = profile.age;
+  }
+  rolloverDate();
+  state.profile = window.MacroMateGoalTargets.recordWeight(profile, state.date);
+  if (goals) state.goals = goals;
   const saved = saveState();
   render();
   resetGoalsForm();
   renderGoalSetupForm();
-  if (saved) showToast("Weight and estimated goals updated.");
+  if (saved) showToast(appText(goals ? "Weight and estimated goals updated." : "Weight logged."));
 });
 
 document.querySelectorAll("[data-close]").forEach((button) => {
@@ -2738,7 +2808,9 @@ byId("food-form").addEventListener("submit", (event) => {
   const nutrition = Object.fromEntries(["calories", ...MACROS].map((key) => [key, Number(values[key])]));
   if (!form.reportValidity()) return;
   const name = String(values.name).trim();
-  if (!name || amount < 1 || amount > 5000 || Object.values(nutrition).some((value) => !Number.isFinite(value) || value < 0)) {
+  const isPortion = foodFormUnit === "portion";
+  if (!name || !Number.isFinite(amount) || amount < (isPortion ? 0.01 : 1) || amount > (isPortion ? 100 : 5000)
+      || Object.keys(nutrition).some((key) => !String(values[key] ?? "").trim() || !Number.isFinite(nutrition[key]) || nutrition[key] < 0)) {
     byId("food-form-error").textContent = "Check your serving amount and nutrition values.";
     return;
   }
@@ -2747,7 +2819,7 @@ byId("food-form").addEventListener("submit", (event) => {
     brand: String(values.brand || "").trim(),
     ingredients: String(values.ingredients || "").trim(),
     proteinQualityOverride: values.proteinQuality || "auto",
-    unit: byId("food-amount-label").textContent === "Amount (ml)" ? "ml" : "g",
+    unit: foodFormUnit,
     ...(selectedManualProduct && !editingEntryId ? {
       barcode: selectedManualProduct.barcode,
       allergenTags: selectedManualProduct.allergenTags,
@@ -2814,6 +2886,7 @@ byId("food-form").elements.name.addEventListener("keydown", (event) => {
 for (const field of ["name", "brand"]) {
   byId("food-form").elements[field].addEventListener("input", () => {
     foodSearchGeneration += 1;
+    if (foodFormMode === "fast-food" && selectedManualProduct?.needsManualNutrition) return;
     const hadSelection = Boolean(selectedManualProduct);
     selectedManualProduct = null;
     updateFoodFormVisibility();
@@ -2822,14 +2895,19 @@ for (const field of ["name", "brand"]) {
     byId("food-search-status").textContent = hadSelection ? "Product selection cleared. Check nutrition and allergens." : "";
   });
 }
-byId("food-form").elements.restaurant.addEventListener("change", () => {
-  foodSearchGeneration += 1;
-  const hadSelection = Boolean(selectedManualProduct);
-  selectedManualProduct = null;
-  updateFoodFormVisibility();
-  byId("food-search-button").disabled = false;
-  byId("food-search-results").replaceChildren();
-  byId("food-search-status").textContent = hadSelection ? appText("Restaurant changed. Search again and check the product details.") : "";
+byId("food-fast-food-fields").addEventListener("change", () => {
+  byId("food-form").elements.name.value = "";
+  searchRestaurantMenu();
+});
+byId("menu-custom").addEventListener("click", () => {
+  const { restaurant, name } = byId("food-form").elements;
+  if (!restaurant.value) return;
+  selectFoodSearchProduct({
+    name: name.value.trim(), brand: restaurant.value === "Mr York" ? "Mister York" : restaurant.value,
+    ingredients: "", unit: "portion", defaultAmount: 1, needsManualNutrition: true,
+  });
+  if (name.value) byId("food-form").elements.calories.focus();
+  else name.focus();
 });
 
 if (window.visualViewport) {
@@ -3049,12 +3127,6 @@ async function cloudSyncNowBeforeSignout() {
   await queueAccountSync();
 }
 
-byId("goal-setup-form").addEventListener("change", (event) => {
-  if (event.target.name !== "sex") return;
-  if (event.target.value === "female") setTheme("girly");
-  if (event.target.value === "male") setTheme("light");
-});
-
 byId("goal-setup-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -3073,7 +3145,7 @@ byId("goal-setup-form").addEventListener("submit", (event) => {
     weightKg: Number(values.weightKg),
     activityLevel: values.activityLevel,
     trainingType: values.trainingType,
-    weightGoal: values.weightGoal,
+    targetWeightKg: Number(values.targetWeightKg),
     goalSetupSkipped: false,
   };
   if (age === null) {
@@ -3084,16 +3156,23 @@ byId("goal-setup-form").addEventListener("submit", (event) => {
     error.textContent = "Personalized estimates are for adults only. You can skip this and set goals manually.";
     return;
   }
+  if (!window.MacroMateGoalTargets.isValidWeight(profile.targetWeightKg)) {
+    error.textContent = appText("Enter a target weight between 30 and 350 kg.");
+    return;
+  }
   const goals = calculateProfileGoals(profile);
   if (!goals) {
     error.textContent = "Check your age, height, weight, and activity selections.";
     return;
   }
-  state.profile = profile;
+  const logWeight = state.profile?.weightKg !== profile.weightKg || !Object.keys(profile.weightHistory || {}).length;
+  rolloverDate();
+  state.profile = logWeight ? window.MacroMateGoalTargets.recordWeight(profile, state.date) : profile;
   state.goals = goals;
   editingGoalProfile = false;
   const saved = saveState();
   render();
+  resetGoalsForm();
   renderGoalSetupForm();
   if (saved) {
     showToast("Estimated goals saved. You can edit them any time.");
@@ -3184,6 +3263,7 @@ document.querySelectorAll("[data-main-tab]").forEach((tab) => {
 
 byId("analytics-standard-button").addEventListener("click", () => selectAnalyticsView("standard"));
 byId("analytics-ultra-button").addEventListener("click", () => selectAnalyticsView("ultra"));
+byId("analytics-weight-button").addEventListener("click", () => selectAnalyticsView("weight"));
 
 document.querySelectorAll("[data-analytics-range]").forEach((tab) => {
   tab.addEventListener("click", () => {

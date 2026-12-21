@@ -61,7 +61,7 @@ test("training type adjusts the estimated protein target", () => {
 
   assert.equal(goals("general").protein, 78);
   assert.equal(goals("endurance").protein, 91);
-  assert.equal(goals("strength").protein, 104);
+  assert.equal(goals("strength").protein, 130);
   assert.equal(goals("sports").protein, 104);
 });
 
@@ -76,5 +76,5 @@ test("recalculates personalized goals automatically when a birthday changes age"
   refreshAgeAdjustedGoals();`, context);
 
   assert.equal(vm.runInContext("state.profile.calculatedAge", context), new Date().getFullYear() - 1980);
-  assert.equal(vm.runInContext("state.goals.protein", context), 104);
+  assert.equal(vm.runInContext("state.goals.protein", context), 130);
 });

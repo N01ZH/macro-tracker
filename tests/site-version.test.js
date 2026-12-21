@@ -59,7 +59,7 @@ test("successful recovery removes the marker so a later mismatch can retry", () 
 test("all local application styles and scripts have a common cache version", () => {
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   const urls = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css)(?:\?[^"]*)?)"/g)].map((match) => match[1]);
-  assert.equal(urls.length, 10);
+  assert.equal(urls.length, 11);
   const versions = urls.map((url) => new URL(url, "https://example.com/").searchParams.get("v"));
   assert.ok(versions.every((version) => version && version === versions[0]));
 });
@@ -122,7 +122,7 @@ test("main tabs have introductions and personalization precedes daily goals", ()
   assert.deepEqual(tabs, ["today", "analytics", "goals", "chatgpt"]);
   const goals = html.slice(html.indexOf('id="goals-panel"'), html.indexOf('id="analytics-panel"'));
   assert.ok(goals.indexOf('id="goal-setup-form"') < goals.indexOf('id="goals-summary"'));
-  assert.match(goals, /<\/section>\s*<div id="weight-section" class="weight-section" hidden>/);
+  assert.match(goals, /<\/form>\s*<div id="weight-section"[\s\S]*?<\/form>\s*<\/div>\s*<\/section>/);
 });
 
 test("footer presents the support address and a decorative bicep", () => {

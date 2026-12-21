@@ -232,7 +232,7 @@ test("ChatGPT summary includes saved profile and food data but excludes account 
   const app = createAnalyticsApp();
   vm.runInContext(`
     state.profile = { birthDate: "1990-05-01", sex: "female", heightCm: 170, weightKg: 65,
-      activityLevel: "moderate", trainingType: "strength", weightGoal: "maintain",
+      activityLevel: "moderate", trainingType: "strength", targetWeightKg: 63, weightHistory: { "2019-12-31": 70 },
       allergies: ["milk"], privateAccountData: "do-not-export" };
     currentUser = { id: "private-account-id", email: "private@example.test" };
     localPastEntries = [{ id: "old", date: "2020-01-02", name: "Old food", calories: 100,
@@ -244,9 +244,9 @@ test("ChatGPT summary includes saved profile and food data but excludes account 
     byId("summary-end").value = state.date;
     refreshChatGPTSummary();`, app.context);
   const summary = app.elements.get("analytics-copy-fallback").value;
-  for (const value of ["1990-05-01", "female", "170", "65", "moderate", "strength", "maintain",
+  for (const value of ["1990-05-01", "female", "170", "65", "3–4 times a week", "strength", "target weight: 63 kg",
     "Milk", "Old food", "Today's food", "2020-01-02", "oats", "DAILY GOALS"]) assert.ok(summary.includes(value), value);
-  assert.doesNotMatch(summary, /private-account-id|private@example\.test|do-not-export/);
+  assert.doesNotMatch(summary, /private-account-id|private@example\.test|do-not-export|2019-12-31/);
   assert.match(summary, /Today's log may be incomplete/);
 });
 

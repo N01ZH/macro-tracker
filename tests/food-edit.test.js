@@ -8,6 +8,7 @@ const vm = require("node:vm");
 const goalTargets = require("../goal-targets.js");
 const proteinQuality = require("../protein-quality.js");
 const foodData = require("../food-data-central.js");
+const restaurantMenus = require("../restaurant-menus.js");
 
 function createApp() {
   const elements = new Map();
@@ -42,6 +43,7 @@ function createApp() {
       MacroMateGoalTargets: goalTargets,
       MacroTrackerProteinQuality: proteinQuality,
       MacroFoodDataCentral: foodData,
+      MacroTrackerRestaurantMenus: restaurantMenus,
     },
     localStorage: { getItem: () => null, setItem() {} },
     document: {
@@ -371,29 +373,43 @@ test("name search checks USDA candidates against Swedish Open Food Facts listing
   assert.equal(vm.runInContext("selectedManualProduct.source", app.context), "Open Food Facts");
 });
 
-test("fast-food search requires a restaurant and only shows matching menu products", async () => {
+test("fast-food search uses restaurant menus without contacting barcode providers and logs fractions of a portion", async () => {
   const app = createApp();
   vm.runInContext('setFoodFormMode("fast-food")', app.context);
   app.form.elements.name.value = "Big Mac";
+  app.context.fetch = () => assert.fail("restaurant lookup must not call a provider");
+  await vm.runInContext("searchFoodProducts()", app.context);
+  assert.match(app.elements.get("food-search-status").textContent, /Choose a restaurant/);
+  app.form.elements.restaurant.value = "Burger King";
+  await vm.runInContext("searchFoodProducts()", app.context);
+  assert.equal(app.elements.get("food-search-results").children.length, 0);
   app.form.elements.restaurant.value = "McDonald's";
-  app.context.fetch = async (input) => {
-    const url = new URL(String(input));
-    assert.equal(url.searchParams.get("search_terms"), "McDonald's Big Mac");
-    return { ok: true, json: async () => ({ products: [
-      { product_name: "Big Mac", brands: "McDonald's", countries_tags: ["en:sweden"], quantity: "1 burger",
-        nutriments: { "energy-kcal_100g": 250, proteins_100g: 12, carbohydrates_100g: 20, fat_100g: 13 } },
-      { product_name: "Big Burger", brands: "Burger King", countries_tags: ["en:sweden"],
-        nutriments: { "energy-kcal_100g": 300, proteins_100g: 15, carbohydrates_100g: 25, fat_100g: 14 } },
-    ] }) };
-  };
   await vm.runInContext("searchFoodProducts()", app.context);
   const results = app.elements.get("food-search-results").children;
   assert.equal(results.length, 1);
   assert.equal(results[0].children[1].children[0].textContent, "Big Mac");
-  assert.match(app.elements.get("food-search-status").textContent, /identified as McDonald's/i);
   results[0].handlers.click();
   assert.equal(app.elements.get("food-amount-field").hidden, false);
   assert.equal(app.form.elements.brand.value, "McDonald's");
+  assert.equal(app.form.elements.amount.value, "1");
+  assert.equal(app.form.elements.calories.value, "548");
+  app.context.crypto = { randomUUID: () => "menu-entry" };
+  vm.runInContext(`saveState = () => true; render = () => {};
+    addEntry(selectedManualProduct, 0.5);`, app.context);
+  assert.equal(vm.runInContext("state.entries[0].calories", app.context), 274);
+  assert.equal(vm.runInContext("state.entries[0].barcode", app.context), "");
+  assert.equal(vm.runInContext("state.entries[0].unit", app.context), "portion");
+  assert.equal(vm.runInContext("updateFoodEntry(state.entries[0], selectedManualProduct, 2).calories", app.context), 1096);
+});
+
+test("menu items without published nutrition do not prefill zero macros", async () => {
+  const app = createApp();
+  vm.runInContext('setFoodFormMode("fast-food")', app.context);
+  app.form.elements.restaurant.value = "Mr York";
+  await vm.runInContext("searchFoodProducts()", app.context);
+  app.elements.get("food-search-results").children[0].handlers.click();
+  assert.equal(app.form.elements.calories.value, "");
+  assert.equal(app.elements.get("food-custom-details").hidden, false);
 });
 
 test("empty Open Food Facts results fall back to USDA on the first search and cache successful results", async () => {
