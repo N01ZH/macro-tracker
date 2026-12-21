@@ -7,17 +7,17 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261221-50">
-    <script src="supabase-config.js?v=20261221-50" defer></script>
-    <script src="username-utils.js?v=20261221-50" defer></script>
-    <script src="supabase-client.js?v=20261221-50" defer></script>
-    <script src="goal-targets.js?v=20261221-50" defer></script>
-    <script src="protein-quality.js?v=20261221-50" defer></script>
-    <script src="food-data-central.js?v=20261221-50" defer></script>
-    <script src="localization.js?v=20261221-50" defer></script>
-    <script src="restaurant-menus.js?v=20261221-50" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261221-50" defer></script>
-    <script src="app.js?v=20261221-50" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261221-52">
+    <script src="supabase-config.js?v=20261221-52" defer></script>
+    <script src="username-utils.js?v=20261221-52" defer></script>
+    <script src="supabase-client.js?v=20261221-52" defer></script>
+    <script src="goal-targets.js?v=20261221-52" defer></script>
+    <script src="protein-quality.js?v=20261221-52" defer></script>
+    <script src="food-data-central.js?v=20261221-52" defer></script>
+    <script src="localization.js?v=20261221-52" defer></script>
+    <script src="restaurant-menus.js?v=20261221-52" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261221-52" defer></script>
+    <script src="app.js?v=20261221-52" defer></script>
   </head>
   <body>
     <div class="black-pattern theme-art" aria-hidden="true">
@@ -257,7 +257,7 @@
         <section class="welcome-row">
           <div>
             <p class="eyebrow">YOUR DAILY CHECK-IN</p>
-            <h1><span>Protein</span><span class="welcome-title-default"> &amp; Progress!</span><span class="welcome-title-girly"> &amp; Petals!</span><span class="welcome-title-plain"> for you!</span> <span id="goal-arm" class="goal-arm" role="img" aria-label="Daily calorie goal not yet reached">
+            <h1><span data-user-content>Protein</span><span class="welcome-title-default" data-user-content> &amp; Progress!</span><span class="welcome-title-girly" data-user-content> &amp; Petals!</span><span class="welcome-title-plain" data-user-content> for you!</span> <span id="goal-arm" class="goal-arm" role="img" aria-label="Daily protein goal not yet reached">
               <span id="goal-arm-under" class="goal-arm-under"><svg viewBox="0 0 64 54" aria-hidden="true" focusable="false">
                 <path d="M7 39c-2-2-1-5 1-7l2-13-2-4c-2-2-1-4 1-5l4-2 2-4 3 2 3-2 3 3-1 6-5 4-2 16c3 2 4 5 2 7-2 3-8 3-11-1z"/>
                 <path d="M10 19l4 2m-5 5 5 1M9 33l5 2m-3 3 3 1M9 15l4 2m1-8 3 3m1-6 2 4m1-3v5"/>
@@ -348,9 +348,24 @@
             <p>Personalize your estimates or set daily targets yourself, and manage your allergies.</p>
           </div>
           <div class="settings-panel card goals-card">
-          <section class="goal-setup-section">
+          <div id="weight-section" class="weight-section" hidden>
+            <strong id="current-weight"></strong>
+            <strong id="target-weight"></strong>
+            <button class="button button-secondary button-wide" id="change-weight" type="button">Change weights</button>
+            <form id="weight-form" hidden>
+              <label>Current weight (kg)<input name="weightKg" type="number" min="30" max="350" step="0.1" required></label>
+              <label>Target weight (kg)<input name="targetWeightKg" type="number" min="30" max="350" step="0.1" required></label>
+              <p class="form-note">One weigh-in per day. Saving recalculates your estimated goals from the new weight and replaces manual targets.</p>
+              <p class="form-error" id="weight-error" role="alert"></p>
+              <div class="account-actions">
+                <button class="button button-primary" type="submit">Save weight</button>
+                <button class="button button-secondary" id="cancel-weight" type="button">Cancel</button>
+              </div>
+            </form>
+          </div>
+          <section class="goal-setup-section" id="goal-setup-section">
             <div class="goal-setup-heading">
-              <h3>Personalize your goals</h3>
+              <h3>Automatic goals</h3>
               <p>Set up an estimate once. Your age is calculated from your birthdate; you can change your details later.</p>
             </div>
             <div class="goal-profile-summary" id="goal-profile-summary" hidden></div>
@@ -397,20 +412,6 @@
                 <button class="button button-secondary" id="cancel-goal-profile-edit" type="button" hidden>Cancel</button>
               </div>
             </form>
-          <div id="weight-section" class="weight-section" hidden>
-            <strong id="current-weight"></strong>
-            <strong id="target-weight"></strong>
-            <button class="button button-secondary button-wide" id="change-weight" type="button">Log weight</button>
-            <form id="weight-form" hidden>
-              <label>Current weight (kg)<input name="weightKg" type="number" min="30" max="350" step="0.1" required></label>
-              <p class="form-note">One weigh-in per day. Saving recalculates your estimated goals from the new weight and replaces manual targets.</p>
-              <p class="form-error" id="weight-error" role="alert"></p>
-              <div class="account-actions">
-                <button class="button button-primary" type="submit">Save weight</button>
-                <button class="button button-secondary" id="cancel-weight" type="button">Cancel</button>
-              </div>
-            </form>
-          </div>
           </section>
           <form id="goals-form">
             <h3 class="daily-goals-title">Daily goals</h3>
@@ -464,7 +465,6 @@
           <div class="tab-intro">
               <p class="eyebrow">YOUR PROGRESS</p>
               <h2>Nutrition analytics</h2>
-              <p class="analytics-note" id="analytics-note">Week: last 7 days including today; Month: last 30 days; Lifetime: monthly averages. Today's chart line and average comparisons use your expected progress by now.</p>
           </div>
           <div class="analytics-controls">
             <div class="range-tabs" role="tablist" aria-label="Analytics time range">
@@ -512,7 +512,7 @@
           <section id="analytics-weight-view" hidden>
             <div class="tab-intro">
               <h2>Weight goals</h2>
-              <p>Log your weight in Goals. The dashed line is your target weight, not a prediction.</p>
+              <p>Log your weight in Goals. The dashed line marks your target, not a prediction.</p>
             </div>
             <div class="analytics-summary" id="weight-progress-summary"></div>
             <div class="card chart-card">
@@ -574,7 +574,6 @@
             </div>
           </div>
           <div class="food-list card" id="food-list" aria-live="polite"></div>
-          <p class="privacy-note"><span aria-hidden="true">🔒</span> Guest food logs stay on this device; signed-in logs sync to your private account.</p>
         </section>
       </main>
       <footer>

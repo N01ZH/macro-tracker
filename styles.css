@@ -232,6 +232,7 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 .signed-in-card .sync-status { color: #87928a; font-size: 10px; }
 .goal-setup-section { margin: 0 0 20px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--green-pale); }
 .goals-card { max-width: 760px; margin-inline: auto; padding: 22px; }
+.allergy-settings + .goal-setup-section { margin-top: 20px; }
 .daily-goals-title { margin: 0 0 10px; font-size: 15px; }
 #goals-fields, .allergy-settings fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .goals-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
@@ -309,13 +310,16 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 .analytics-controls { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin: 18px 0 14px; }
 .range-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 9px; background: #edf2ec; }
 .analytics-view-tabs { margin-bottom: 18px; }
-.weight-chart { display: block; width: 100%; max-height: 320px; overflow: visible; }
-.weight-chart line, .weight-chart polyline { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.weight-chart-scroll { overflow-x: auto; padding: 12px 0; }
+.weight-chart { display: block; width: 100%; height: auto; }
+.weight-chart line, .weight-chart path { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
 .weight-target-line { stroke: var(--ink); stroke-dasharray: 5 5; opacity: .6; }
-.weight-measured-line { stroke: var(--green); }
-.weight-measured-point { fill: var(--green); }
-.weight-chart text { fill: var(--ink); font-size: 14px; }
-.weight-chart-dates { display: flex; justify-content: space-between; font-size: .85rem; margin-bottom: 12px; }
+.weight-axis { stroke: var(--line); }
+.weight-start-line, .weight-start-arrow { stroke: var(--green); }
+.weight-bar { fill: var(--green); opacity: .8; }
+.weight-chart text { fill: var(--ink); font-size: 11px; }
+#weight-history-list { display: grid; gap: 8px; margin: 12px 0; padding-left: 24px; line-height: 1.5; }
+#weight-history-list li { padding: 3px 0; }
 .range-tab { min-height: 34px; padding: 0 15px; border: 0; border-radius: 7px; background: transparent; color: #758178; font-size: 13px; font-weight: 700; }
 .range-tab.active { background: white; color: var(--green-dark); box-shadow: 0 1px 3px #1d2c2812; }
 .metric-select-label { display: flex; align-items: center; gap: 9px; color: #768178; font-size: 13px; font-weight: 600; }
@@ -353,6 +357,13 @@ form input:focus, form textarea:focus { border-color: #8cb8a1; box-shadow: 0 0 0
 .analytics-stat { display: grid; gap: 7px; padding: 15px 17px; border: 1px solid var(--line); border-radius: 11px; background: var(--paper); }
 .analytics-stat span { color: #87928a; font-size: 12px; }
 .analytics-stat strong { color: var(--ink); font-size: 17px; }
+.ultra-stat { display: block; }
+.ultra-stat summary { display: grid; gap: 7px; cursor: pointer; list-style: none; }
+.ultra-stat summary::-webkit-details-marker { display: none; }
+.ultra-stat summary::after { content: "+"; color: var(--green); font-weight: 700; }
+.ultra-stat[open] summary::after { content: "−"; }
+.ultra-stat ul { margin: 12px 0 0; padding-left: 20px; overflow-wrap: anywhere; }
+.ultra-stat p { margin: 12px 0 0; font-size: 12px; }
 .chart-card { padding: 19px 20px 14px; }
 .chart-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 18px; }
 .chart-heading h3 { margin: 0; font-size: 13px; }

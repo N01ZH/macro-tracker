@@ -7,7 +7,7 @@ const test = require("node:test");
 const vm = require("node:vm");
 const proteinQuality = require("../protein-quality.js");
 
-test("daily calorie goal arm and glow follow the current total and goal", () => {
+test("daily protein goal arm and glow follow the protein total and goal", () => {
   const elements = new Map();
   const element = () => ({
     style: {}, setAttribute(name, value) { this[name] = value; },
@@ -25,28 +25,36 @@ test("daily calorie goal arm and glow follow the current total and goal", () => 
   });
   const source = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
   vm.runInContext(source.slice(0, source.indexOf('byId("add-food-button").addEventListener')), context);
-  vm.runInContext(`state.goals.calories = 2000;
+  vm.runInContext(`state.goals.calories = 2000; state.goals.protein = 150;
     state.entries = [{ id: "1", date: state.date, name: "Food", amount: 100,
-      calories: 1999, protein: 1, carbs: 1, fat: 1 }]; render();`, context);
+      calories: 3000, protein: 149, carbs: 1, fat: 1 }]; render();`, context);
   assert.equal(elements.get("goal-glow").hidden, true);
   assert.equal(elements.get("goal-arm-under").hidden, false);
   assert.equal(elements.get("goal-arm-met").hidden, true);
-  assert.equal(elements.get("goal-arm")["aria-label"], "Daily calorie goal not yet reached");
-  vm.runInContext("state.entries[0].calories = 2000; render()", context);
+  assert.equal(elements.get("goal-arm")["aria-label"], "Daily protein goal not yet reached");
+  vm.runInContext("state.entries[0].protein = 150; render()", context);
   assert.equal(elements.get("goal-glow").hidden, false);
   assert.equal(elements.get("goal-arm-under").hidden, true);
   assert.equal(elements.get("goal-arm-met").hidden, false);
-  assert.equal(elements.get("goal-arm")["aria-label"], "Daily calorie goal reached");
-  vm.runInContext("state.entries[0].calories = 2100; render()", context);
+  assert.equal(elements.get("goal-arm")["aria-label"], "Daily protein goal reached");
+  vm.runInContext("state.entries[0].protein = 160; render()", context);
   assert.equal(elements.get("goal-arm-met").hidden, false);
-  vm.runInContext("state.goals.calories = 2100; render()", context);
+  vm.runInContext("state.goals.protein = 160; render()", context);
   assert.equal(elements.get("goal-glow").hidden, false);
-  vm.runInContext("state.goals.calories = 2200; render()", context);
+  vm.runInContext("state.goals.protein = 170; render()", context);
   assert.equal(elements.get("goal-arm-under").hidden, false);
   assert.equal(elements.get("goal-arm-met").hidden, true);
   vm.runInContext("state.entries = []; render()", context);
   assert.equal(elements.get("goal-glow").hidden, true);
   assert.equal(elements.get("goal-arm-under").hidden, false);
+  vm.runInContext(`state.entries = [{ id: "ultra-food", date: state.date, name: "Vitamin food",
+    amount: 100, calories: 100, protein: 1, carbs: 10, fat: 1,
+    ultraNutrients: { fiber: 5 } }];
+    state.entries[0].ultraBasis = ultraProductBasis(state.entries[0]); render();`, context);
+  assert.match(elements.get("ultra-results").innerHTML, /5 g/);
+  vm.runInContext("state.entries = []; render()", context);
+  assert.doesNotMatch(elements.get("ultra-results").innerHTML, /Vitamin food|5 g/);
+  assert.equal(elements.get("ultra-status").textContent, "No foods logged today.");
 });
 
 test("food units cannot inject HTML into the food log", () => {

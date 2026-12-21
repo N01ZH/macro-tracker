@@ -953,13 +953,21 @@ function renderGoalSetupForm() {
   const profile = state.profile;
   const hasSavedProfile = Boolean(profile && !profile.goalSetupSkipped && (profile.birthDate || profile.age || profile.weightKg));
   const showForm = editingGoalProfile || (!hasSavedProfile && !profile?.goalSetupSkipped);
+  const setupSection = byId("goal-setup-section");
+  if (setupSection.parentElement) {
+    if (hasSavedProfile || profile?.goalSetupSkipped) {
+      if (setupSection.nextElementSibling) setupSection.parentElement.append(setupSection);
+    } else if (setupSection.nextElementSibling !== byId("goals-form")) {
+      setupSection.parentElement.insertBefore(setupSection, byId("goals-form"));
+    }
+  }
   form.hidden = !showForm;
   byId("goal-profile-summary").hidden = !hasSavedProfile || editingGoalProfile;
   byId("goal-profile-change").hidden = !hasSavedProfile || editingGoalProfile;
   byId("goal-setup-open").hidden = !profile?.goalSetupSkipped || editingGoalProfile;
   byId("cancel-goal-profile-edit").hidden = !editingGoalProfile;
   byId("skip-goal-setup").hidden = hasSavedProfile;
-  byId("weight-section").hidden = !hasSavedProfile || editingGoalProfile;
+  byId("weight-section").hidden = !hasSavedProfile;
   if (hasSavedProfile) {
     byId("current-weight").textContent = `${appText("Current weight")}: ${formatWeight(profile.weightKg)}`;
     byId("target-weight").textContent = `${appText("Target weight")}: ${formatWeight(profile.targetWeightKg)}`;
@@ -1129,7 +1137,8 @@ const ULTRA_NUTRIENTS = [
   ["vitamin-d", "Vitamin D", "µg", 1000000], ["vitamin-e", "Vitamin E", "mg", 1000],
   ["vitamin-k", "Vitamin K", "µg", 1000000], ["vitamin-b1", "Vitamin B1", "mg", 1000],
   ["vitamin-b2", "Vitamin B2", "mg", 1000], ["vitamin-pp", "Vitamin B3", "mg", 1000],
-  ["vitamin-b6", "Vitamin B6", "mg", 1000], ["vitamin-b9", "Vitamin B9", "µg", 1000000],
+  ["vitamin-b5", "Vitamin B5", "mg", 1000], ["vitamin-b6", "Vitamin B6", "mg", 1000],
+  ["vitamin-b7", "Vitamin B7 (Biotin)", "µg", 1000000], ["vitamin-b9", "Vitamin B9", "µg", 1000000],
   ["vitamin-b12", "Vitamin B12", "µg", 1000000],
 ];
 
@@ -1147,12 +1156,16 @@ function openFoodFactsServingBasis(product, unit) {
 function extractUltraNutrients(nutriments, product = {}) {
   const result = {};
   const unit = String(product.nutrition_data_per || "").replace(/\s/g, "").toLowerCase() === "100ml" ? "ml" : "g";
-  const suffix = unit === "ml" ? "100ml" : "100g";
+  const suffixes = unit === "ml" ? ["100ml", "100g"] : ["100g"];
   const servingAmount = openFoodFactsServingBasis(product, unit);
-  const aliases = { "vitamin-pp": ["vitamin-pp", "vitamin-b3"] };
+  const aliases = {
+    "vitamin-pp": ["vitamin-pp", "vitamin-b3"],
+    "vitamin-b5": ["pantothenic-acid", "vitamin-b5"],
+    "vitamin-b7": ["biotin", "vitamin-b7"],
+  };
   for (const [key] of ULTRA_NUTRIENTS) {
     const nutrientKeys = aliases[key] || [key];
-    let value = nutrientKeys.map((name) => nutriments?.[`${name}_${suffix}`])
+    let value = suffixes.flatMap((suffix) => nutrientKeys.map((name) => nutriments?.[`${name}_${suffix}`]))
       .find((candidate) => candidate !== undefined && candidate !== null && candidate !== "");
     if (value === undefined && servingAmount !== null) {
       const perServing = nutrientKeys.map((name) => nutriments?.[`${name}_serving`])
@@ -1192,7 +1205,7 @@ function ultraTotals(entries) {
       total += Number(value) * amount / 100 * multiplier;
       covered += 1;
     }
-    return { label, unit, total, covered, count: entries.length };
+    return { key, label, unit, total, covered, count: entries.length };
   });
 }
 
@@ -1210,12 +1223,20 @@ function renderUltra() {
   const logged = Object.entries(ANALYTICS_METRICS).map(([key, { label, unit }]) => {
     const values = state.entries.map((entry) => entry[key]).filter((value) =>
       value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value)) && Number(value) >= 0);
-    return { label, unit, total: values.reduce((sum, value) => sum + Number(value), 0), covered: values.length, count: state.entries.length };
+    return { key, label, unit, total: values.reduce((sum, value) => sum + Number(value), 0), covered: values.length, count: state.entries.length };
   });
   const results = [...logged, ...currentUltraTotals()];
-  byId("ultra-results").innerHTML = results.map((item) =>
-    `<article class="analytics-stat"><span>${item.label}</span><strong>${ultraValue(item)}</strong><span>${item.covered} of ${item.count} foods have data</span></article>`
-  ).join("");
+  byId("ultra-results").innerHTML = results.map((item) => {
+    const foods = state.entries.filter((entry) => {
+      const value = Object.hasOwn(ANALYTICS_METRICS, item.key) ? entry[item.key]
+        : entry.ultraBasis && entry.ultraBasis === ultraProductBasis(entry) ? entry.ultraNutrients?.[item.key] : undefined;
+      return value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value)) && Number(value) > 0;
+    });
+    const content = foods.length
+      ? `<ul>${foods.map((entry) => `<li data-user-content>${escapeHtml(entry.name || appText("Unnamed food"))}</li>`).join("")}</ul>`
+      : `<p>${appText("No foods with a known positive amount.")}</p>`;
+    return `<details class="analytics-stat ultra-stat"><summary><span>${item.label}</span><strong>${ultraValue(item)}</strong><span>${item.covered} of ${item.count} foods have data</span></summary>${content}</details>`;
+  }).join("");
   const message = !state.entries.length ? "No foods logged today."
     : "Additional nutrients come from saved Open Food Facts or USDA product details. Existing logs are not refreshed automatically; older, custom, or edited foods may lack details. Missing values are excluded.";
   byId("ultra-status").textContent = message;
@@ -1268,19 +1289,23 @@ function renderWeightProgress() {
   }
   const values = weights.map(([, weight]) => weight);
   if (target !== null) values.push(target);
-  const low = values.reduce((min, value) => Math.min(min, value)) - 1;
-  const high = values.reduce((max, value) => Math.max(max, value)) + 1;
-  const y = (weight) => 24 + 160 * (high - weight) / (high - low);
-  const first = Date.parse(weights[0][0]);
-  const span = Date.parse(weights.at(-1)[0]) - first;
-  const points = weights.map(([date, weight]) => [span ? 16 + 448 * (Date.parse(date) - first) / span : 240, y(weight)]);
-  const targetLine = target === null ? "" : `<line class="weight-target-line" x1="16" x2="464" y1="${y(target)}" y2="${y(target)}"/>
-    <text x="464" y="${y(target) - 8}" text-anchor="end">${appText("Target weight")}: ${formatWeight(target)}</text>`;
-  chart.innerHTML = `<svg class="weight-chart" viewBox="0 0 480 208" role="img" aria-label="${appText("Weight history chart")}">
-    ${targetLine}<polyline class="weight-measured-line" points="${points.map((point) => point.join(",")).join(" ")}"/>
-    ${points.map(([x, ordinate]) => `<circle class="weight-measured-point" cx="${x}" cy="${ordinate}" r="4"/>`).join("")}
-  </svg><div class="weight-chart-dates"><span>${dateLabel(dateFromKey(weights[0][0]), { dateStyle: "medium" })}</span>${span
-    ? `<span>${dateLabel(dateFromKey(weights.at(-1)[0]), { dateStyle: "medium" })}</span>` : ""}</div>`;
+  const high = Math.max(...values) * 1.15;
+  const y = (weight) => 24 + 180 * (1 - weight / high);
+  const width = Math.max(480, 100 + weights.length * 65);
+  const targetLine = target === null ? "" : `<line class="weight-target-line" x1="68" x2="${width - 16}" y1="${y(target)}" y2="${y(target)}"/>
+    <text x="${width - 16}" y="${y(target) - 6}" text-anchor="end">${appText("Target weight")}: ${formatWeight(target)}</text>`;
+  const startY = y(weights[0][1]);
+  chart.innerHTML = `<div class="weight-chart-scroll"><svg class="weight-chart" style="min-width:${width}px" viewBox="0 0 ${width} 245" role="img" aria-label="${appText("Weight history chart")}">
+    <line class="weight-axis" x1="68" x2="${width - 16}" y1="204" y2="204"/>
+    ${weights.map(([date, weight], index) => {
+      const x = 82 + index * 65;
+      return `<rect class="weight-bar" x="${x}" y="${y(weight)}" width="36" height="${204 - y(weight)}" rx="5"><title>${date}: ${formatWeight(weight)}</title></rect>
+        <text x="${x + 18}" y="222" text-anchor="middle">${dateLabel(dateFromKey(date), { month: "short", day: "numeric" })}</text>`;
+    }).join("")}
+    ${targetLine}<line class="weight-start-line" x1="10" x2="78" y1="${startY}" y2="${startY}"/>
+    <path class="weight-start-arrow" d="M72 ${startY - 5} L78 ${startY} L72 ${startY + 5}"/>
+    <text x="10" y="${startY - 8}">${appText("Start")}: ${formatWeight(weights[0][1])}</text>
+  </svg></div>`;
 }
 
 function buildChatGPTSummary() {
@@ -1634,11 +1659,11 @@ function render() {
     for (const key of ["calories", ...MACROS]) sum[key] += Number(entry[key]) || 0;
     return sum;
   }, { calories: 0, protein: 0, carbs: 0, fat: 0 });
-  const calorieGoalReached = totals.calories >= (Number(state.goals.calories) || DEFAULT_GOALS.calories);
-  byId("goal-glow").hidden = !calorieGoalReached;
-  byId("goal-arm-under").hidden = calorieGoalReached;
-  byId("goal-arm-met").hidden = !calorieGoalReached;
-  byId("goal-arm").setAttribute("aria-label", calorieGoalReached ? "Daily calorie goal reached" : "Daily calorie goal not yet reached");
+  const proteinGoalReached = totals.protein >= (Number(state.goals.protein) || DEFAULT_GOALS.protein);
+  byId("goal-glow").hidden = !proteinGoalReached;
+  byId("goal-arm-under").hidden = proteinGoalReached;
+  byId("goal-arm-met").hidden = !proteinGoalReached;
+  byId("goal-arm").setAttribute("aria-label", appText(proteinGoalReached ? "Daily protein goal reached" : "Daily protein goal not yet reached"));
   const lowerQualityProtein = state.entries.reduce((sum, entry) => {
     const estimate = window.MacroTrackerProteinQuality.estimateProteinQuality({
       name: entry.name,
@@ -1675,8 +1700,10 @@ function render() {
   byId("food-count").textContent = `${state.entries.length} ${state.entries.length === 1 ? "item" : "items"}`;
   const list = byId("food-list");
   if (!state.entries.length) {
-    list.innerHTML = `<div class="empty-state"><span class="empty-icon" aria-hidden="true">＋</span><strong>Nothing on your plate just yet</strong><p>Add your first food to start tracking today's nutrition.</p></div>`;
+    list.innerHTML = `<div class="empty-state"><span class="empty-icon" aria-hidden="true">＋</span><strong>Nothing on your plate just yet</strong><p>Add your first food to start tracking today's nutrition.</p><p>${appText("A new day starts at midnight. Earlier foods are in ChatGPT under Last 7 days.")}</p></div>`;
     renderAnalytics();
+    renderUltra();
+    if (summaryScope === "today-ultra" && summaryUltraSignature !== ultraSignature()) refreshChatGPTSummary();
     return;
   }
 
@@ -2251,9 +2278,9 @@ async function lookupFoodDataCentral(barcode) {
   if (!food) return null;
   const product = window.MacroFoodDataCentral.productFromFoodDataCentral(food, barcode);
   if (!product) return null;
-  const minimumCoverage = Math.ceil(ULTRA_NUTRIENTS.length / 4);
-  // Keep the extra USDA request for products with very sparse nutrient summaries.
-  if (Object.keys(product.ultraNutrients || {}).length >= minimumCoverage
+  const missingVitamins = ULTRA_NUTRIENTS.some(([key]) =>
+    key.startsWith("vitamin-") && product.ultraNutrients?.[key] === undefined);
+  if (!missingVitamins
     || !Number.isSafeInteger(Number(food.fdcId)) || Number(food.fdcId) <= 0) return product;
 
   const detailUrl = new URL(`https://api.nal.usda.gov/fdc/v1/food/${encodeURIComponent(food.fdcId)}`);
@@ -2266,8 +2293,13 @@ async function lookupFoodDataCentral(barcode) {
       || (details.gtinUpc && !window.MacroFoodDataCentral.barcodeMatches(barcode, details.gtinUpc))) {
       throw new Error("USDA FoodData Central returned a different product.");
     }
-    const enriched = window.MacroFoodDataCentral.productFromFoodDataCentral({ ...food, ...details }, barcode);
-    if (Object.keys(enriched?.ultraNutrients || {}).length > Object.keys(product.ultraNutrients || {}).length) return enriched;
+    const enriched = window.MacroFoodDataCentral.productFromFoodDataCentral({
+      ...food, ...details,
+      foodNutrients: [...(details.foodNutrients || []), ...(food.foodNutrients || [])],
+    }, barcode);
+    if (enriched?.unit === product.unit && enriched.ultraNutrients) {
+      return { ...product, ultraNutrients: { ...enriched.ultraNutrients, ...product.ultraNutrients } };
+    }
   } catch (detailError) {
     console.warn("Could not load additional USDA nutrient details:", detailError);
     return { ...product, ultraDetailsUnavailable: true };
@@ -2747,6 +2779,7 @@ byId("allergy-form").addEventListener("submit", (event) => {
 
 byId("change-weight").addEventListener("click", () => {
   byId("weight-form").elements.weightKg.value = state.profile.weightKg;
+  byId("weight-form").elements.targetWeightKg.value = state.profile.targetWeightKg ?? "";
   byId("weight-error").textContent = "";
   byId("weight-form").hidden = false;
   byId("change-weight").hidden = true;
@@ -2761,11 +2794,12 @@ byId("weight-form").addEventListener("submit", (event) => {
   const form = event.currentTarget;
   if (!form.reportValidity()) return;
   const weightKg = Number(form.elements.weightKg.value);
-  if (!window.MacroMateGoalTargets.isValidWeight(weightKg)) {
+  const targetWeightKg = Number(form.elements.targetWeightKg.value);
+  if (!window.MacroMateGoalTargets.isValidWeight(weightKg) || !window.MacroMateGoalTargets.isValidWeight(targetWeightKg)) {
     byId("weight-error").textContent = appText("Enter a weight between 30 and 350 kg.");
     return;
   }
-  const profile = { ...state.profile, weightKg };
+  const profile = { ...state.profile, weightKg, targetWeightKg };
   // Personalized targets follow the current weight so protein stays at the chosen g/kg.
   const goals = state.profile?.birthDate && !state.profile.goalSetupSkipped ? calculateProfileGoals(profile) : null;
   if (goals) {
@@ -2773,7 +2807,8 @@ byId("weight-form").addEventListener("submit", (event) => {
     profile.calculatedAge = profile.age;
   }
   rolloverDate();
-  state.profile = window.MacroMateGoalTargets.recordWeight(profile, state.date);
+  state.profile = state.profile?.weightKg !== weightKg || !Object.keys(profile.weightHistory || {}).length
+    ? window.MacroMateGoalTargets.recordWeight(profile, state.date) : profile;
   if (goals) state.goals = goals;
   const saved = saveState();
   render();

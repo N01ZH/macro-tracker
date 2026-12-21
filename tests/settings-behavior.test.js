@@ -26,7 +26,7 @@ function createApp() {
     return elements.get(id);
   };
   get("goals-form").elements = Object.fromEntries(["calories", "protein", "carbs", "fat"].map((key) => [key, element()]));
-  get("weight-form").elements = { weightKg: element() };
+  get("weight-form").elements = { weightKg: element(), targetWeightKg: element() };
   get("allergy-options").querySelectorAll = (selector) => selector === "input:checked" ? allergies.filter((input) => input.checked) : allergies;
   get("goal-setup-form").values = {
     birthDate: "1990-01-01", sex: "male", heightCm: "180", weightKg: "80",
@@ -349,10 +349,11 @@ test("logging a weigh-in recalculates personalized goals and preserves profile p
     allergies:["milk"] }`, app.context);
   trigger(app.get("change-weight"), "click");
   app.get("weight-form").elements.weightKg.value = "90";
+  app.get("weight-form").elements.targetWeightKg.value = "75";
   trigger(app.get("weight-form"), "submit");
   assert.equal(vm.runInContext("state.profile.weightKg", app.context), 90);
   assert.equal(vm.runInContext("state.goals.protein", app.context), 180);
-  assert.equal(vm.runInContext("state.profile.targetWeightKg", app.context), 80);
+  assert.equal(vm.runInContext("state.profile.targetWeightKg", app.context), 75);
   assert.equal(vm.runInContext("state.profile.weightHistory[state.date]", app.context), 90);
   assert.equal(vm.runInContext("state.profile.allergies[0]", app.context), "milk");
 });
@@ -363,10 +364,24 @@ test("a weigh-in keeps manual goals when personalized setup was skipped", () => 
     state.profile = { goalSetupSkipped: true }`, app.context);
   trigger(app.get("change-weight"), "click");
   app.get("weight-form").elements.weightKg.value = "90";
+  app.get("weight-form").elements.targetWeightKg.value = "80";
   trigger(app.get("weight-form"), "submit");
   assert.equal(vm.runInContext("state.profile.weightKg", app.context), 90);
   assert.equal(vm.runInContext("state.goals.protein", app.context), 120);
   assert.equal(vm.runInContext("state.profile.weightHistory[state.date]", app.context), 90);
+});
+
+test("editing only the target on an older profile preserves its weight history", () => {
+  const app = createApp();
+  vm.runInContext(`state.profile = { birthDate:"1990-01-01", sex:"male", heightCm:180,
+    weightKg:80, activityLevel:"moderate", trainingType:"strength",
+    weightHistory: { "2020-01-01": 80 } }`, app.context);
+  trigger(app.get("change-weight"), "click");
+  assert.equal(app.get("weight-form").elements.targetWeightKg.value, "");
+  app.get("weight-form").elements.targetWeightKg.value = "75";
+  trigger(app.get("weight-form"), "submit");
+  assert.equal(vm.runInContext("state.profile.targetWeightKg", app.context), 75);
+  assert.deepEqual(JSON.parse(vm.runInContext("JSON.stringify(state.profile.weightHistory)", app.context)), { "2020-01-01": 80 });
 });
 
 test("saving or skipping profile setup preserves allergies", () => {

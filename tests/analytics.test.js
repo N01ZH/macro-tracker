@@ -264,7 +264,8 @@ test("Ultra macro scales saved nutrient values and reports missing coverage", ()
   vm.runInContext(`state.entries = [
     { id: "one", date: state.date, amount: 200, unit: "g", calories: 100, protein: 10, carbs: 20, fat: 1,
       ultraNutrients: { fiber: 2, sugars: 0, caffeine: 0.032, "added-sugars": 3,
-        polyols: 1, salt: 0.2, cholesterol: 0.005, sodium: 0.1, "vitamin-c": 0.00005 } },
+        polyols: 1, salt: 0.2, cholesterol: 0.005, sodium: 0.1, "vitamin-c": 0.00005,
+          "vitamin-b5": 0.0004, "vitamin-b7": 0.000003 } },
     { id: "two", date: state.date, amount: 50, unit: "g", calories: 50, protein: 5, carbs: 8, fat: 1 }
   ]; state.entries[0].ultraBasis = ultraProductBasis(state.entries[0]); renderUltra();`, app.context);
   const results = app.elements.get("ultra-results").innerHTML;
@@ -277,10 +278,28 @@ test("Ultra macro scales saved nutrient values and reports missing coverage", ()
   assert.match(results, /Cholesterol<\/span><strong>10 mg \(partial\)/);
   assert.match(results, /Sodium<\/span><strong>200 mg \(partial\)/);
   assert.match(results, /Vitamin C<\/span><strong>0\.1 mg \(partial\)/);
+  assert.match(results, /Vitamin B5<\/span><strong>0\.8 mg \(partial\)/);
+  assert.match(results, /Vitamin B7 \(Biotin\)<\/span><strong>6 µg \(partial\)/);
   assert.match(results, /Vitamin D<\/span><strong>Not available/);
   assert.match(results, /Calories<\/span><strong>150 kcal/);
   vm.runInContext(`state.entries[0].protein = 11; renderUltra();`, app.context);
   assert.match(app.elements.get("ultra-results").innerHTML, /Fiber<\/span><strong>Not available/);
+});
+
+test("Ultra nutrient details list only foods with known positive amounts and escape their names", () => {
+  const app = createAnalyticsApp();
+  vm.runInContext(`state.entries = [
+    { name: "<B12 food>", amount: 100, calories: 100, protein: 10, carbs: 10, fat: 1,
+      ultraNutrients: { "vitamin-b12": 0.000002 } },
+    { name: "Zero food", amount: 100, calories: 0, protein: 0, carbs: 0, fat: 0,
+      ultraNutrients: { "vitamin-b12": 0 } },
+    { name: "Unknown food", amount: 100, calories: 10, protein: 1, carbs: 1, fat: 1 }
+  ]; for (const entry of state.entries) entry.ultraBasis = ultraProductBasis(entry); renderUltra();`, app.context);
+  const results = app.elements.get("ultra-results").innerHTML;
+  const b12 = results.match(/<details class="analytics-stat ultra-stat"><summary><span>Vitamin B12<\/span>[\s\S]*?<\/details>/)[0];
+  assert.match(b12, /&lt;B12 food&gt;/);
+  assert.doesNotMatch(b12, /Zero food|Unknown food|<B12 food>/);
+  assert.match(b12, /2 of 3 foods have data/);
 });
 
 test("Today Ultra macros shares only today's foods and their saved details", () => {

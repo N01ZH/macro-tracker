@@ -110,6 +110,27 @@ test("normalizes USDA extra nutrients and respects source units", () => {
   assert.equal(product.ultraNutrients.salt, undefined);
 });
 
+test("reads nutrient IDs, values and units from USDA detail response objects", () => {
+  const product = productFromFoodDataCentral({
+    description: "Test food",
+    foodNutrients: [
+      { nutrient: { id: 1008, unitName: "KCAL" }, amount: 100 },
+      { nutrient: { id: 1003, unitName: "G" }, amount: 10 },
+      { nutrient: { id: 1005, unitName: "G" }, amount: 5 },
+      { nutrient: { id: 1004, unitName: "G" }, amount: 2 },
+      { nutrient: { id: 1178, unitName: "µg" }, amount: 2.4 },
+      { nutrient: { id: 1170, unitName: "MG" }, amount: 0.4 },
+      { nutrient: { id: 1176, unitName: "UG" }, amount: 3 },
+      { nutrient: { id: 1162, unitName: "MG" }, amount: 8 },
+    ],
+  }, "12345678");
+  assert.equal(product.protein, 10);
+  assert.equal(product.ultraNutrients["vitamin-b12"], 0.0000024);
+  assert.equal(product.ultraNutrients["vitamin-b5"], 0.0004);
+  assert.equal(product.ultraNutrients["vitamin-b7"], 0.000003);
+  assert.equal(product.ultraNutrients["vitamin-c"], 0.008);
+});
+
 test("USDA liquid extra nutrients use serving labels, not gram-based nutrient values", () => {
   const product = productFromFoodDataCentral({
     description: "Test drink", servingSize: 250, servingSizeUnit: "ml",

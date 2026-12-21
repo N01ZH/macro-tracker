@@ -224,6 +224,24 @@ test("Open Food Facts Ultra nutrients use milliliter and declared serving bases"
   assert.equal(perServing.ultraNutrients.sugars, 13.333333333333334);
 });
 
+test("Open Food Facts liquid vitamins fall back to the normalized 100 g field and recognize B5 and biotin", () => {
+  const app = createApp();
+  const product = vm.runInContext(`productFromOpenFoodFacts({ product: {
+    code: "1234567890123", product_name: "Synthetic drink", nutrition_data_per: "100ml",
+    nutriments: { "energy-kcal_100g": 40, proteins_100g: 1, carbohydrates_100g: 8, fat_100g: 0,
+      "pantothenic-acid_100g": 0.0004, "biotin_100g": 0.000003 }
+  } }, "1234567890123")`, app.context);
+  assert.equal(product.unit, "ml");
+  assert.equal(product.ultraNutrients["vitamin-b5"], 0.0004);
+  assert.equal(product.ultraNutrients["vitamin-b7"], 0.000003);
+  const preferred = vm.runInContext(`productFromOpenFoodFacts({ product: {
+    code: "1234567890123", product_name: "Synthetic drink", nutrition_data_per: "100ml",
+    nutriments: { "energy-kcal_100g": 40, proteins_100g: 1, carbohydrates_100g: 8, fat_100g: 0,
+      "pantothenic-acid_100g": 0.0004, "pantothenic-acid_100ml": 0.0005 }
+  } }, "1234567890123")`, app.context);
+  assert.equal(preferred.ultraNutrients["vitamin-b5"], 0.0005);
+});
+
 test("USDA barcode lookup fetches detailed nutrients only for sparse verified matches", async () => {
   const app = createApp();
   const calls = [];
@@ -246,13 +264,13 @@ test("USDA barcode lookup fetches detailed nutrients only for sparse verified ma
       fdcId: 123, gtinUpc: "1234567890123", description: "Synthetic cereal",
       servingSize: 100, servingSizeUnit: "g",
       foodNutrients: [
-        { nutrientId: 1008, value: 300, unitName: "KCAL" },
+        { nutrientId: 1008, value: 999, unitName: "KCAL" },
         { nutrientId: 1003, value: 10, unitName: "G" },
         { nutrientId: 1005, value: 50, unitName: "G" },
         { nutrientId: 1004, value: 5, unitName: "G" },
         { nutrientId: 1079, value: 8, unitName: "G" },
         { nutrientId: 1093, value: 125, unitName: "MG" },
-        { nutrientId: 1162, value: 4, unitName: "MG" },
+        { nutrient: { id: 1162, unitName: "MG" }, amount: 4 },
       ],
     }) };
   };
@@ -263,9 +281,10 @@ test("USDA barcode lookup fetches detailed nutrients only for sparse verified ma
   assert.equal(product.ultraNutrients.fiber, 8);
   assert.equal(product.ultraNutrients.sodium, 0.125);
   assert.equal(product.ultraNutrients["vitamin-c"], 0.004);
+  assert.equal(product.calories, 300);
 });
 
-test("USDA avoids the detail request when the barcode result already has broad nutrient coverage", async () => {
+test("USDA avoids the detail request when all tracked vitamins are present", async () => {
   const app = createApp();
   const calls = [];
   app.context.fetch = async (input) => {
@@ -276,6 +295,9 @@ test("USDA avoids the detail request when the barcode result already has broad n
       [1092, 200, "MG"], [1087, 100, "MG"], [1089, 2, "MG"], [1090, 40, "MG"],
       [1091, 150, "MG"], [1095, 3, "MG"], [1106, 40, "UG"], [1162, 4, "MG"],
       [1114, 2, "UG"],
+      [1109, 1, "MG"], [1185, 1, "UG"], [1165, 1, "MG"], [1166, 1, "MG"],
+      [1167, 1, "MG"], [1170, 1, "MG"], [1175, 1, "MG"], [1176, 1, "UG"],
+      [1177, 1, "UG"], [1178, 1, "UG"],
     ].map(([nutrientId, value, unitName]) => ({ nutrientId, value, unitName }));
     return { ok: true, json: async () => ({ foods: [{
       fdcId: 321, gtinUpc: "1234567890123", description: "Synthetic cereal",

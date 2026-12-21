@@ -100,6 +100,10 @@
     return Number.isFinite(number) && number >= 0 ? number : null;
   }
 
+  function nutrientById(food, id) {
+    return (food.foodNutrients || []).find((item) => Number(item.nutrientId ?? item.nutrient?.id) === id);
+  }
+
   function extraNutrients(food, basis) {
     const definitions = [
       ["caffeine", 1057, null, "mg"], ["sugars", 2000, "sugars", "g"],
@@ -113,6 +117,7 @@
       ["vitamin-d", 1114, null, "ug"], ["vitamin-e", 1109, null, "mg"],
       ["vitamin-k", 1185, null, "ug"], ["vitamin-b1", 1165, null, "mg"],
       ["vitamin-b2", 1166, null, "mg"], ["vitamin-pp", 1167, null, "mg"],
+      ["vitamin-b5", 1170, null, "mg"], ["vitamin-b7", 1176, null, "ug"],
       ["vitamin-b6", 1175, null, "mg"], ["vitamin-b9", 1177, null, "ug"],
       ["vitamin-b12", 1178, null, "ug"],
     ];
@@ -125,9 +130,9 @@
         continue;
       }
       if (basis?.unit === "ml") continue;
-      const nutrient = (food.foodNutrients || []).find((item) => Number(item.nutrientId) === id);
-      const value = numericValue(nutrient?.value);
-      const actualUnit = String(nutrient?.unitName || "").toLowerCase().replace("µ", "u").replace("μ", "u").replace("mcg", "ug");
+      const nutrient = nutrientById(food, id);
+      const value = numericValue(nutrient?.value ?? nutrient?.amount);
+      const actualUnit = String(nutrient?.unitName || nutrient?.nutrient?.unitName || "").toLowerCase().replace("µ", "u").replace("μ", "u").replace("mcg", "ug");
       if (value !== null && actualUnit === unit) result[key] = value * inGrams[unit];
     }
     return result;
@@ -142,8 +147,8 @@
       const labelValue = numericValue(food.labelNutrients?.[labelNames[key]]?.value);
       if (labelValue !== null && basis) return [key, labelValue * 100 / basis.amount];
       if (basis?.unit === "ml") return [key, null];
-      const nutrient = (food.foodNutrients || []).find((item) => Number(item.nutrientId) === nutrientId);
-      return [key, numericValue(nutrient?.value)];
+      const nutrient = nutrientById(food, nutrientId);
+      return [key, numericValue(nutrient?.value ?? nutrient?.amount)];
     }));
     if (Object.values(nutrientsPerHundred).some((value) => value === null)) return null;
 

@@ -112,7 +112,7 @@ test("Girly Pop artwork includes flowers, needles, and sugar piles", () => {
   assert.match(header, /class="girly-header-art"[^>]*aria-hidden="true"/);
 });
 
-test("main tabs have introductions and personalization precedes daily goals", () => {
+test("main tabs have introductions and weight fields are separate from automatic goals", () => {
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   for (const id of ["today-panel", "goals-panel", "analytics-panel", "chatgpt-panel"]) {
     const panel = html.slice(html.indexOf(`id="${id}"`));
@@ -122,7 +122,8 @@ test("main tabs have introductions and personalization precedes daily goals", ()
   assert.deepEqual(tabs, ["today", "analytics", "goals", "chatgpt"]);
   const goals = html.slice(html.indexOf('id="goals-panel"'), html.indexOf('id="analytics-panel"'));
   assert.ok(goals.indexOf('id="goal-setup-form"') < goals.indexOf('id="goals-summary"'));
-  assert.match(goals, /<\/form>\s*<div id="weight-section"[\s\S]*?<\/form>\s*<\/div>\s*<\/section>/);
+  assert.ok(goals.indexOf('id="weight-section"') < goals.indexOf('id="goal-setup-section"'));
+  assert.match(goals, /<form id="weight-form"[\s\S]*?name="weightKg"[\s\S]*?name="targetWeightKg"/);
 });
 
 test("footer presents the support address and a decorative bicep", () => {
@@ -138,7 +139,7 @@ test("goal arm starts with the under-goal illustration visible", () => {
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   assert.match(html, /<span id="goal-arm-under" class="goal-arm-under"><svg/);
   assert.match(html, /<span id="goal-arm-met" class="goal-arm-met" hidden><svg/);
-  assert.match(html, /id="goal-arm" class="goal-arm" role="img" aria-label="Daily calorie goal not yet reached"/);
+  assert.match(html, /id="goal-arm" class="goal-arm" role="img" aria-label="Daily protein goal not yet reached"/);
 });
 
 test("country settings are in Account between the signed-in card and account actions", () => {

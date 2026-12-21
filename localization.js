@@ -2,6 +2,17 @@
 
 (function exposeLocalization(root) {
   const swedish = {
+    "A new day starts at midnight. Earlier foods are in ChatGPT under Last 7 days.": "En ny dag börjar vid midnatt. Tidigare livsmedel finns under ChatGPT och Senaste 7 dagarna.",
+    "Automatic goals": "Automatiska mål",
+    "Change weights": "Ändra vikter",
+    "Start": "Start",
+    "Unnamed food": "Namnlöst livsmedel",
+    "No foods with a known positive amount.": "Inga livsmedel med en känd mängd över noll.",
+    "Vitamin B5": "Vitamin B5",
+    "Vitamin B7 (Biotin)": "Vitamin B7 (Biotin)",
+    "Daily protein goal reached": "Dagens proteinmål uppnått",
+    "Daily protein goal not yet reached": "Dagens proteinmål är inte uppnått ännu",
+    "Log your weight in Goals. The dashed line marks your target, not a prediction.": "Logga din vikt under Mål. Den streckade linjen visar din målvikt, inte en prognos.",
     "Current weight (kg)": "Nuvarande vikt (kg)",
     "Target weight (kg)": "Målvikt (kg)",
     "Current weight": "Nuvarande vikt",
