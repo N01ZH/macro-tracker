@@ -7,22 +7,36 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261222-57">
-    <link rel="stylesheet" href="reward-themes.css?v=20261222-57">
-    <script src="supabase-config.js?v=20261222-57" defer></script>
-    <script src="username-utils.js?v=20261222-57" defer></script>
-    <script src="supabase-client.js?v=20261222-57" defer></script>
-    <script src="goal-targets.js?v=20261222-57" defer></script>
-    <script src="protein-quality.js?v=20261222-57" defer></script>
-    <script src="food-data-central.js?v=20261222-57" defer></script>
-    <script src="localization.js?v=20261222-57" defer></script>
-    <script src="food-search.js?v=20261222-57" defer></script>
-    <script src="restaurant-menus.js?v=20261222-57" defer></script>
-    <script src="meal-tools.js?v=20261222-57" defer></script>
-    <script src="theme-catalog.js?v=20261222-57" defer></script>
-    <script src="rewards.js?v=20261222-57" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261222-57" defer></script>
-    <script src="app.js?v=20261222-57" defer></script>
+    <script>
+      (function applySavedThemeBeforePaint() {
+        try {
+          var session = JSON.parse(localStorage.getItem("macromate.supabase.session") || "null");
+          var userId = session && session.user && typeof session.user.id === "string" ? session.user.id : "guest";
+          var theme = localStorage.getItem("macromate.appearance." + userId);
+          if (!theme && userId === "guest") {
+            theme = localStorage.getItem("macromate.theme");
+            if (theme === "dark" || theme === "gray") theme = "light";
+          }
+          if (theme && /^[a-z0-9-]{1,40}$/.test(theme)) document.documentElement.dataset.theme = theme;
+        } catch (error) {}
+      })();
+    </script>
+    <link rel="stylesheet" href="styles.css?v=20261222-60">
+    <link rel="stylesheet" href="reward-themes.css?v=20261222-60">
+    <script src="supabase-config.js?v=20261222-60" defer></script>
+    <script src="username-utils.js?v=20261222-60" defer></script>
+    <script src="supabase-client.js?v=20261222-60" defer></script>
+    <script src="goal-targets.js?v=20261222-60" defer></script>
+    <script src="protein-quality.js?v=20261222-60" defer></script>
+    <script src="food-data-central.js?v=20261222-60" defer></script>
+    <script src="localization.js?v=20261222-60" defer></script>
+    <script src="food-search.js?v=20261222-60" defer></script>
+    <script src="restaurant-menus.js?v=20261222-60" defer></script>
+    <script src="meal-tools.js?v=20261222-60" defer></script>
+    <script src="theme-catalog.js?v=20261222-60" defer></script>
+    <script src="rewards.js?v=20261222-60" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261222-60" defer></script>
+    <script src="app.js?v=20261222-60" defer></script>
   </head>
   <body>
     <div class="black-pattern theme-art" aria-hidden="true">
@@ -292,10 +306,10 @@
 
         <div class="main-tabs" role="tablist" aria-label="Main views">
           <button class="main-tab active" id="main-tab-today" type="button" role="tab" aria-selected="true" aria-controls="today-panel" data-main-tab="today">Today</button>
-          <button class="main-tab" id="main-tab-meals" type="button" role="tab" aria-selected="false" aria-controls="meals-panel" data-main-tab="meals" tabindex="-1">Meals</button>
+          <button class="main-tab" id="main-tab-meals" type="button" role="tab" aria-selected="false" aria-controls="meals-panel" data-main-tab="meals" tabindex="-1"><span class="tab-lock" id="meals-tab-lock" aria-hidden="true" hidden>🔒</span>Meals</button>
           <button class="main-tab" id="main-tab-analytics" type="button" role="tab" aria-selected="false" aria-controls="analytics-panel" data-main-tab="analytics" tabindex="-1">Analytics</button>
           <button class="main-tab" id="main-tab-goals" type="button" role="tab" aria-selected="false" aria-controls="goals-panel" data-main-tab="goals" tabindex="-1">Goals</button>
-          <button class="main-tab" id="main-tab-chatgpt" type="button" role="tab" aria-selected="false" aria-controls="chatgpt-panel" data-main-tab="chatgpt" tabindex="-1">ChatGPT</button>
+          <button class="main-tab" id="main-tab-chatgpt" type="button" role="tab" aria-selected="false" aria-controls="chatgpt-panel" data-main-tab="chatgpt" tabindex="-1"><span class="tab-lock" id="chatgpt-tab-lock" aria-hidden="true" hidden>🔒</span>ChatGPT</button>
         </div>
 
         <div id="today-panel" class="main-panel" role="tabpanel" aria-labelledby="main-tab-today" data-main-panel="today">
@@ -360,8 +374,8 @@
         <section id="meals-panel" class="main-panel" role="tabpanel" aria-labelledby="main-tab-meals" data-main-panel="meals" hidden>
           <div class="tab-intro">
             <p class="eyebrow">YOUR FOOD TOOLKIT</p>
-            <h2>Meals, recipes &amp; planning</h2>
-            <p>Save favorites, build recipes, plan meals and prepare a shopping list. Your saved products are private to this device or your signed-in account.</p>
+            <h2>Meals &amp; recipes</h2>
+            <p>Save favorite foods, create recipes and add them to your daily log. Your saved products are private to this device or your signed-in account.</p>
           </div>
           <div class="meal-tools-grid">
             <section class="card meal-tool-card">
@@ -370,6 +384,36 @@
               <div id="meal-favorites" class="meal-item-list" aria-live="polite"></div>
             </section>
             <section class="card meal-tool-card">
+              <h3>Recipe builder</h3>
+              <div class="meal-form recipe-search">
+                <label for="recipe-search">Find an ingredient</label>
+                <div class="meal-form-row">
+                  <input id="recipe-search" class="app-input" type="search" maxlength="100" autocomplete="off" placeholder="Filter saved foods or search products">
+                  <button class="button button-secondary" id="recipe-product-search" type="button">Search products</button>
+                </div>
+                <p class="account-message" id="recipe-search-status" role="status" aria-live="polite"></p>
+              </div>
+              <form id="recipe-ingredient-form" class="meal-form">
+                <label>Ingredient
+                  <select name="food" id="recipe-food" class="app-select" required></select>
+                </label>
+                <div class="meal-form-row">
+                  <label><span id="recipe-amount-label">Amount (g)</span><input name="amount" type="number" min="0.1" max="5000" step="any" value="100" required></label>
+                  <button class="button button-secondary" type="submit">Add ingredient</button>
+                </div>
+              </form>
+              <ul id="recipe-draft-list" class="meal-list"></ul>
+              <form id="recipe-form" class="meal-form">
+                <label>Recipe name<input name="name" maxlength="100" required></label>
+                <label>Servings the recipe makes<input name="servings" type="number" min="1" max="100" value="2" required></label>
+                <button class="button button-primary" type="submit">Save recipe</button>
+              </form>
+              <div id="meal-recipes" class="meal-item-list" aria-live="polite"></div>
+              <h3 class="meal-subheading">Meal boxes</h3>
+              <p class="form-note">Split a cooked recipe into boxes. Each box can be logged once and disappears when all are eaten.</p>
+              <div id="meal-preps" class="meal-item-list" aria-live="polite"></div>
+            </section>
+            <section class="card meal-tool-card meal-tool-wide">
               <h3>My barcode products</h3>
               <p class="form-note">Add a product with its package values per 100 g/ml. It stays private and can be found by barcode on your next scan.</p>
               <form id="personal-product-form" class="meal-form">
@@ -377,7 +421,7 @@
                 <div class="meal-form-row">
                   <label>Barcode (optional)<input name="barcode" inputmode="numeric" pattern="[0-9]{8,14}" maxlength="14"></label>
                   <label>Values per
-                    <select name="unit"><option value="g">100 g</option><option value="ml">100 ml</option></select>
+                    <select name="unit" class="app-select"><option value="g">100 g</option><option value="ml">100 ml</option></select>
                   </label>
                 </div>
                 <div class="form-grid four">
@@ -389,51 +433,6 @@
                 <button class="button button-secondary" type="submit">Save my product</button>
               </form>
               <div id="meal-products" class="meal-item-list" aria-live="polite"></div>
-            </section>
-            <section class="card meal-tool-card">
-              <h3>Recipe builder</h3>
-              <form id="recipe-ingredient-form" class="meal-form">
-                <label>Ingredient from favorites, products or today's log
-                  <select name="food" id="recipe-food" required></select>
-                </label>
-                <div class="meal-form-row">
-                  <label>Amount<input name="amount" type="number" min="0.1" max="5000" step="any" value="100" required></label>
-                  <button class="button button-secondary" type="submit">Add ingredient</button>
-                </div>
-              </form>
-              <ul id="recipe-draft-list" class="meal-list"></ul>
-              <form id="recipe-form" class="meal-form">
-                <label>Recipe name<input name="name" maxlength="100" required></label>
-                <label>Servings the recipe makes<input name="servings" type="number" min="1" max="100" value="2" required></label>
-                <button class="button button-primary" type="submit">Save recipe</button>
-              </form>
-              <div id="meal-recipes" class="meal-item-list" aria-live="polite"></div>
-            </section>
-            <section class="card meal-tool-card">
-              <h3>7-day meal plan</h3>
-              <form id="meal-plan-form" class="meal-form">
-                <label>Date<input name="date" type="date" required></label>
-                <label>Meal
-                  <select name="slot">
-                    <option value="breakfast">Breakfast</option><option value="lunch">Lunch</option>
-                    <option value="dinner">Dinner</option><option value="snack">Snack</option>
-                  </select>
-                </label>
-                <label>Recipe<select name="recipe" id="meal-plan-recipe" required></select></label>
-                <label>Servings planned<input name="servings" type="number" min="0.1" max="100" step="any" value="1" required></label>
-                <button class="button button-primary" type="submit">Add to plan</button>
-              </form>
-              <div id="meal-plan-list" class="meal-item-list" aria-live="polite"></div>
-            </section>
-            <section class="card meal-tool-card">
-              <h3>Shopping list</h3>
-              <p class="form-note">Ingredients are combined from your planned recipes. You can also add items yourself.</p>
-              <form id="grocery-form" class="meal-form meal-form-inline">
-                <label class="sr-only" for="grocery-name">Shopping item</label>
-                <input id="grocery-name" name="name" maxlength="100" placeholder="Add an item" required>
-                <button class="button button-secondary" type="submit">Add</button>
-              </form>
-              <div id="meal-grocery-list" class="meal-item-list" aria-live="polite"></div>
             </section>
           </div>
         </section>
@@ -711,6 +710,7 @@
             <button class="button button-secondary" id="food-mode-search" type="button" aria-pressed="false">Find product by name</button>
             <button class="button button-secondary" id="food-mode-custom" type="button" aria-pressed="false">Choose custom product</button>
             <button class="button button-secondary" id="food-mode-fast-food" type="button" aria-pressed="false">Fast food</button>
+            <button class="button button-secondary" id="food-mode-favorites" type="button" aria-pressed="false">★ Favorites</button>
           </div>
           <fieldset id="food-fast-food-fields" class="food-fields" hidden disabled>
             <legend>Choose a restaurant</legend>
@@ -726,6 +726,10 @@
           <fieldset id="food-name-fields" class="food-fields" hidden disabled>
             <label>Food name<input name="name" required maxlength="100" placeholder="e.g. Greek yogurt"></label>
           </fieldset>
+          <div id="food-favorites-section" hidden>
+            <p class="account-message" id="food-favorites-status" role="status" aria-live="polite"></p>
+            <div id="food-favorites-results" class="food-favorites-results"></div>
+          </div>
           <div id="food-search-section" hidden>
             <button class="button button-secondary button-wide" id="food-search-button" type="button">Search products</button>
             <p class="form-note" id="product-search-note">Search sends the food name to Open Food Facts or, if unavailable, USDA. Results are limited to products listed for Sweden. Check the label.</p>
@@ -742,7 +746,7 @@
             <label>Brand (optional)<input name="brand" maxlength="100" placeholder="e.g. Example Foods"></label>
             <label>Ingredients (optional)<textarea name="ingredients" maxlength="2000" rows="2" placeholder="Paste the product ingredients to improve the protein estimate"></textarea></label>
             <label>Protein quality estimate
-              <select name="proteinQuality" aria-describedby="protein-quality-note">
+              <select name="proteinQuality" class="app-select" aria-describedby="protein-quality-note">
                 <option value="auto">Automatic estimate</option>
                 <option value="complete">Complete protein source</option>
                 <option value="low">Lower quality / free amino acids</option>
@@ -775,6 +779,11 @@
         <div class="camera-frame" id="camera-frame">
           <div id="camera-reader"></div>
           <div class="camera-placeholder" id="camera-placeholder"><span class="camera-symbol" aria-hidden="true">▤</span><span id="camera-message">Your camera is ready when you are.</span></div>
+        </div>
+        <div class="camera-choice" id="camera-choice" hidden>
+          <label for="camera-select">Camera</label>
+          <select id="camera-select" class="app-select"></select>
+          <p class="form-note" id="camera-choice-note">If the picture stays blurry or the phone keeps switching lenses, choose another camera. Your choice is remembered on this device.</p>
         </div>
         <button class="button button-primary button-wide camera-start" id="camera-start" type="button">Open camera</button>
         <div class="divider"><span>OR ENTER BARCODE</span></div>
@@ -877,18 +886,6 @@
                 <button class="button button-primary button-wide" type="submit">Set new password</button>
               </form>
             </div>
-            <section id="legacy-recovery" hidden aria-labelledby="legacy-recovery-title">
-              <h3 id="legacy-recovery-title">Old device data</h3>
-              <p class="form-note">Data from an older version exists on this browser. It may belong to someone else. Review it only if you recognize it.</p>
-              <button class="button button-secondary button-wide" id="legacy-review-button" type="button">Review old device data</button>
-              <div id="legacy-review" hidden>
-                <p id="legacy-preview" class="form-note"></p>
-                <p class="form-note">Restoring adds foods to your guest log and keeps existing foods with matching IDs. Signing in later may sync them to that account. The old data stays on this device.</p>
-                <label class="legacy-restore-option"><input id="legacy-restore-profile" type="checkbox"> Also restore available goals and profile, replacing current guest settings</label>
-                <button class="button button-primary button-wide" id="legacy-restore-button" type="button">This is my data: restore to guest log</button>
-              </div>
-              <p id="legacy-recovery-message" class="account-message" role="status" aria-live="polite"></p>
-            </section>
           </div>
           <div id="account-signed-in" hidden>
             <div class="signed-in-card">
@@ -912,24 +909,45 @@
               </div>
             </form>
           </section>
-          <section class="backup-tools" aria-labelledby="backup-tools-title">
-            <h3 id="backup-tools-title">Private data backup</h3>
-            <p class="form-note">Export or restore food logs, goals, profile, favorites, recipes and meal plans. Review a file before importing; nothing is replaced silently.</p>
-            <button class="button button-secondary button-wide" id="download-device-data-button" type="button">Download backup</button>
-            <label class="backup-file-label">Choose a MacroTracker backup
-              <input id="backup-file-input" type="file" accept="application/json,.json">
-            </label>
-            <p id="backup-import-status" class="account-message" role="status" aria-live="polite"></p>
-            <div id="backup-import-preview" hidden>
-              <p id="backup-preview-summary" class="form-note"></p>
-              <div class="account-actions">
-                <button class="button button-secondary" id="backup-merge-button" type="button">Merge backup</button>
-                <button class="button button-danger" id="backup-replace-button" type="button">Replace current data</button>
-              </div>
+          <details class="data-tools" id="data-tools">
+            <summary class="button button-secondary button-wide">Sync &amp; backup</summary>
+            <div class="data-tools-body">
+              <section id="sync-tools" class="sync-tools" hidden aria-labelledby="sync-tools-title">
+                <h3 id="sync-tools-title">Account sync</h3>
+                <p class="form-note">Your food log, goals and meals sync automatically while you are signed in.</p>
+                <button class="button button-secondary button-wide" id="retry-sync-button" type="button">Retry sync</button>
+              </section>
+              <section class="backup-tools" aria-labelledby="backup-tools-title">
+                <h3 id="backup-tools-title">Private data backup</h3>
+                <p class="form-note">Export or restore food logs, goals, profile, favorites, recipes and meal boxes. Review a file before importing; nothing is replaced silently.</p>
+                <button class="button button-secondary button-wide" id="download-device-data-button" type="button">Download backup</button>
+                <label class="backup-file-label">Choose a MacroTracker backup
+                  <input id="backup-file-input" type="file" accept="application/json,.json">
+                </label>
+                <p id="backup-import-status" class="account-message" role="status" aria-live="polite"></p>
+                <div id="backup-import-preview" hidden>
+                  <p id="backup-preview-summary" class="form-note"></p>
+                  <div class="account-actions">
+                    <button class="button button-secondary" id="backup-merge-button" type="button">Merge backup</button>
+                    <button class="button button-danger" id="backup-replace-button" type="button">Replace current data</button>
+                  </div>
+                </div>
+              </section>
+              <section id="legacy-recovery" hidden aria-labelledby="legacy-recovery-title">
+                <h3 id="legacy-recovery-title">Old device data</h3>
+                <p class="form-note">Data from an older version exists on this browser. It may belong to someone else. Review it only if you recognize it.</p>
+                <button class="button button-secondary button-wide" id="legacy-review-button" type="button">Review old device data</button>
+                <div id="legacy-review" hidden>
+                  <p id="legacy-preview" class="form-note"></p>
+                  <p class="form-note">Restoring adds foods to your guest log and keeps existing foods with matching IDs. Signing in later may sync them to that account. The old data stays on this device.</p>
+                  <label class="legacy-restore-option"><input id="legacy-restore-profile" type="checkbox"> Also restore available goals and profile, replacing current guest settings</label>
+                  <button class="button button-primary button-wide" id="legacy-restore-button" type="button">This is my data: restore to guest log</button>
+                </div>
+                <p id="legacy-recovery-message" class="account-message" role="status" aria-live="polite"></p>
+              </section>
             </div>
-          </section>
+          </details>
           <div id="account-signed-in-actions" hidden>
-            <button class="button button-secondary button-wide" id="retry-sync-button" type="button">Retry sync</button>
             <button class="button button-secondary button-wide" id="signout-button" type="button">Sign out</button>
           </div>
         </div>

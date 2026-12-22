@@ -8,7 +8,8 @@ const vm = require("node:vm");
 const foodData = require("../food-data-central.js");
 const mealTools = require("../meal-tools.js");
 
-function createApp({ videoWidth = 0, videoHeight = 0, capabilities = null, focusError = null, startGate = null, focusGate = null } = {}) {
+function createApp({ videoWidth = 0, videoHeight = 0, capabilities = null, focusError = null, startGate = null, focusGate = null, stored = new Map(), failCamera = null } = {}) {
+  const cameras = [];
   const elements = new Map();
   let scan;
   let scanOptions;
@@ -19,7 +20,9 @@ function createApp({ videoWidth = 0, videoHeight = 0, capabilities = null, focus
   const formats = { EAN_13: 0, EAN_8: 1, UPC_A: 2, UPC_E: 3 };
   class Scanner {
     constructor(_element, config) { scannerConfig = config; scanner = this; }
-    async start(_camera, options, callback) {
+    async start(camera, options, callback) {
+      cameras.push(camera);
+      if (failCamera && camera === failCamera) throw "Error getting userMedia, error = OverconstrainedError";
       scan = callback; scanOptions = options;
       if (startGate) await startGate;
       this.isScanning = true;
@@ -38,7 +41,7 @@ function createApp({ videoWidth = 0, videoHeight = 0, capabilities = null, focus
     Html5Qrcode: Scanner,
     Html5QrcodeSupportedFormats: formats,
     navigator: { mediaDevices: { getUserMedia() {} } },
-    localStorage: { getItem: () => null },
+    localStorage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: (key) => stored.delete(key) },
     document: {
       getElementById(id) {
         if (!elements.has(id)) elements.set(id, {
@@ -72,6 +75,7 @@ function createApp({ videoWidth = 0, videoHeight = 0, capabilities = null, focus
     getScannerConfig: () => scannerConfig,
     getConstraints: () => constraints,
     getScanner: () => scanner,
+    cameras,
     formats,
   };
 }
@@ -616,4 +620,19 @@ test("barcode lookup tries the expanded code and falls back to the second provid
   await vm.runInContext('realLookupBarcode("04252614", "042100005264")', app.context);
   assert.deepEqual(Array.from(app.context.calls), ["off:04252614", "off:042100005264", "usda:04252614", "usda:042100005264"]);
   assert.equal(app.context.found, "Found");
+});
+
+test("scanner uses the remembered camera and falls back when it is unavailable", async () => {
+  const stored = new Map([["macromate.barcode-camera", "wide-lens"]]);
+  const remembered = createApp({ stored });
+  await vm.runInContext("startCamera()", remembered.context);
+  assert.deepEqual(remembered.cameras, ["wide-lens"]);
+
+  const missing = createApp({ stored, failCamera: "wide-lens" });
+  missing.context.console = { warn() {}, error: console.error };
+  await vm.runInContext("startCamera()", missing.context);
+  assert.equal(missing.cameras[0], "wide-lens");
+  assert.deepEqual(JSON.parse(JSON.stringify(missing.cameras[1])), { facingMode: "environment" });
+  assert.equal(stored.has("macromate.barcode-camera"), false);
+  assert.match(missing.context.document.getElementById("camera-start").textContent, /Camera on/);
 });

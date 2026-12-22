@@ -85,6 +85,13 @@ test("the HTML supplies mutually exclusive theme controls required by the app", 
   assert.doesNotMatch(html, /Extra dark/);
 });
 
+test("the Meals tab retains recipes without shopping-list or meal-planner UI", () => {
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const meals = html.slice(html.indexOf('id="meals-panel"'), html.indexOf('id="goals-panel"'));
+  assert.match(meals, /Recipe builder/);
+  assert.doesNotMatch(meals, /shopping list|grocery|meal plan|meal-plan/i);
+});
+
 test("theme artwork has non-interactive side decorations and a background pattern", () => {
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   const artwork = html.slice(html.indexOf('<div class="black-pattern'), html.indexOf('<div id="goal-glow"'));
@@ -149,7 +156,7 @@ test("footer presents the support address and a decorative bicep", () => {
 
 test("the public calculation guide includes documented formula sections", () => {
   const html = fs.readFileSync(path.join(root, "math.html"), "utf8");
-  for (const heading of ["Näring från livsmedel", "Personliga kalorimål", "Protein, fett och kolhydrater", "Recept och måltidsplan", "% DRI i Ultra Macro", "Temalådor"]) {
+  for (const heading of ["Näring från livsmedel", "Personliga kalorimål", "Protein, fett och kolhydrater", "Recept", "% DRI i Ultra Macro", "Temalådor"]) {
     assert.ok(html.includes(heading), `${heading} should be explained`);
   }
   assert.match(html, /Viloförbrukning \(kcal\/dag\) = 10 × vikt/);

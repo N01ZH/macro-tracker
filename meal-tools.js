@@ -2,7 +2,10 @@
   "use strict";
 
   const MACROS = ["calories", "protein", "carbs", "fat"];
-  const COLLECTION_KEYS = ["favorites", "products", "recipes", "groceries"];
+  const COLLECTION_KEYS = ["favorites", "products", "recipes", "mealPreps"];
+  const TOTAL_LIMITS = { calories: 100000, protein: 10000, carbs: 10000, fat: 10000 };
+  const MAX_RECIPE_WEIGHT = 50000;
+  const MAX_MEAL_BOXES = 50;
 
   function validObject(value) {
     return Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -77,25 +80,101 @@
     return Object.fromEntries(MACROS.map((key) => [key, total[key] / Number(servings)]));
   }
 
+  function ingredientTotals(ingredients) {
+    if (!Array.isArray(ingredients) || !ingredients.length) return null;
+    const total = Object.fromEntries(MACROS.map((key) => [key, 0]));
+    let weight = 0;
+    for (const item of ingredients) {
+      const ingredient = normalizeIngredient(item);
+      if (!ingredient) return null;
+      const factor = ingredient.amount / (ingredient.food.unit === "portion" ? 1 : 100);
+      for (const key of MACROS) total[key] += ingredient.food[key] * factor;
+      weight = weight === null || ingredient.food.unit === "portion" ? null : weight + ingredient.amount;
+    }
+    return { ...total, weight };
+  }
+
+  function validTotals(value) {
+    if (!validObject(value)) return null;
+    const totals = {};
+    for (const key of MACROS) {
+      const number = Number(value[key]);
+      if (!Number.isFinite(number) || number < 0 || number > TOTAL_LIMITS[key]) return null;
+      totals[key] = number;
+    }
+    const weight = value.weight == null || value.weight === "" ? null : Number(value.weight);
+    if (weight !== null && (!Number.isFinite(weight) || weight <= 0 || weight > MAX_RECIPE_WEIGHT)) return null;
+    totals.weight = weight;
+    return totals;
+  }
+
+  function recipeTotals(recipe) {
+    const computed = ingredientTotals(recipe?.ingredients);
+    if (!computed) return null;
+    const custom = validTotals(recipe.totals);
+    return custom ? { ...custom, custom: true } : { ...computed, custom: false };
+  }
+
+  function recipeServing(recipe) {
+    const totals = recipeTotals(recipe);
+    const servings = Number(recipe?.servings);
+    if (!totals || !Number.isFinite(servings) || servings <= 0) return null;
+    return Object.fromEntries(MACROS.map((key) => [key, totals[key] / servings]));
+  }
+
+  function normalizeMealPrep(value) {
+    if (!validObject(value) || typeof value.id !== "string" || !value.id
+      || typeof value.name !== "string" || !value.name.trim() || value.name.length > 100) return null;
+    const boxes = Number(value.boxes);
+    const remaining = Number(value.remaining);
+    if (!Number.isInteger(boxes) || boxes < 1 || boxes > MAX_MEAL_BOXES
+      || !Number.isInteger(remaining) || remaining < 1 || remaining > boxes) return null;
+    const perBox = validTotals({ ...value.perBox, weight: value.boxWeight });
+    if (!perBox) return null;
+    const { weight, ...macros } = perBox;
+    return {
+      id: value.id,
+      recipeId: typeof value.recipeId === "string" ? value.recipeId : "",
+      name: value.name.trim(),
+      boxes,
+      remaining,
+      boxWeight: weight,
+      perBox: macros,
+    };
+  }
+
+  function createMealPrep(recipe, boxes, id) {
+    const totals = recipeTotals(recipe);
+    const count = Number(boxes);
+    if (!totals || !Number.isInteger(count) || count < 1 || count > MAX_MEAL_BOXES) return null;
+    return normalizeMealPrep({
+      id,
+      recipeId: recipe.id,
+      name: recipe.name,
+      boxes: count,
+      remaining: count,
+      boxWeight: totals.weight === null ? null : totals.weight / count,
+      perBox: Object.fromEntries(MACROS.map((key) => [key, totals[key] / count])),
+    });
+  }
+
+  function consumeMealPrep(collections, id) {
+    const index = collections.mealPreps.findIndex((item) => item.id === id);
+    const prep = index === -1 ? null : normalizeMealPrep(collections.mealPreps[index]);
+    if (!prep) return null;
+    const remaining = prep.remaining - 1;
+    const mealPreps = [...collections.mealPreps];
+    if (remaining > 0) mealPreps[index] = { ...prep, remaining };
+    else mealPreps.splice(index, 1);
+    return { collections: { ...collections, mealPreps }, prep, remaining };
+  }
+
   function normalizeCollections(profile) {
     const stored = validObject(profile?.mealTracker) ? profile.mealTracker : {};
-    const result = { favorites: [], products: [], recipes: [], plan: {}, groceries: [], groceryChecks: {} };
+    const result = { favorites: [], products: [], recipes: [], mealPreps: [] };
     for (const key of COLLECTION_KEYS) {
       if (!Array.isArray(stored[key])) continue;
       result[key] = stored[key].filter(validObject).map((item) => ({ ...item }));
-    }
-    if (validObject(stored.plan)) {
-      for (const [date, meals] of Object.entries(stored.plan)) {
-        if (!validDateKey(date) || !Array.isArray(meals)) continue;
-        result.plan[date] = meals.filter((meal) => validObject(meal)
-          && typeof meal.id === "string" && typeof meal.recipeId === "string"
-          && Number.isFinite(Number(meal.servings)) && Number(meal.servings) > 0)
-          .map((meal) => ({ ...meal }));
-      }
-    }
-    if (validObject(stored.groceryChecks)) {
-      result.groceryChecks = Object.fromEntries(Object.entries(stored.groceryChecks)
-        .filter(([key, value]) => typeof key === "string" && typeof value === "boolean"));
     }
     return result;
   }
@@ -111,40 +190,7 @@
       }
       result[key] = [...items.values()];
     }
-    result.plan = { ...result.plan };
-    for (const [date, meals] of Object.entries(addition.plan)) {
-      const existing = new Map((result.plan[date] || []).map((meal) => [meal.id, meal]));
-      for (const meal of meals) if (!existing.has(meal.id)) existing.set(meal.id, meal);
-      result.plan[date] = [...existing.values()];
-    }
-    result.groceryChecks = { ...result.groceryChecks, ...addition.groceryChecks };
     return result;
-  }
-
-  function shoppingList(collections) {
-    const recipes = new Map(collections.recipes.map((recipe) => [recipe.id, recipe]));
-    const items = new Map();
-    for (const meals of Object.values(collections.plan)) {
-      for (const meal of meals) {
-        const recipe = recipes.get(meal.recipeId);
-        const servings = Number(meal.servings);
-        if (!recipe || !Number.isFinite(servings) || servings <= 0 || !Number.isFinite(Number(recipe.servings)) || recipe.servings <= 0) continue;
-        for (const rawIngredient of recipe.ingredients || []) {
-          const ingredient = normalizeIngredient(rawIngredient);
-          if (!ingredient) continue;
-          const key = `${ingredient.food.name.trim().toLocaleLowerCase()}|${ingredient.food.unit}`;
-          const amount = ingredient.amount * servings / Number(recipe.servings);
-          const current = items.get(key) || { name: ingredient.food.name, unit: ingredient.food.unit, amount: 0 };
-          current.amount += amount;
-          items.set(key, current);
-        }
-      }
-    }
-    return [...items.values()].map((item) => ({
-      ...item,
-      key: `${item.name.trim().toLocaleLowerCase()}|${item.unit}`,
-      amount: Math.round(item.amount * 100) / 100,
-    })).sort((a, b) => a.name.localeCompare(b.name));
   }
 
   function weeklyTrend(entries, goals, today) {
@@ -214,12 +260,19 @@
   }
 
   root.MacroTrackerMealTools = Object.freeze({
+    MAX_MEAL_BOXES,
+    consumeMealPrep,
+    createMealPrep,
+    ingredientTotals,
     mergeCollections,
     normalizeCollections,
+    normalizeMealPrep,
     normalizeProduct,
     productFromEntry,
     recipeNutrition,
-    shoppingList,
+    recipeServing,
+    recipeTotals,
+    validTotals,
     validateBackup,
     weeklyTrend,
   });

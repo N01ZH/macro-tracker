@@ -13,6 +13,7 @@ test("daily protein goal arm and glow follow the protein total and goal", () => 
   const element = () => ({
     style: {}, setAttribute(name, value) { this[name] = value; },
     replaceChildren(...children) { this.children = children; },
+    append(...children) { this.children ||= []; this.children.push(...children); },
     querySelector() { return { textContent: "" }; },
   });
   const context = vm.createContext({
@@ -64,6 +65,7 @@ test("food units cannot inject HTML into the food log", () => {
     style: {},
     setAttribute() {},
     replaceChildren(...children) { this.children = children; },
+    append(...children) { this.children ||= []; this.children.push(...children); },
     querySelector() { return { textContent: "" }; },
   });
 
@@ -102,6 +104,7 @@ test("food badges only show declared or possible allergen matches", () => {
   const element = () => ({
     style: {}, setAttribute() {},
     replaceChildren(...children) { this.children = children; },
+    append(...children) { this.children ||= []; this.children.push(...children); },
     querySelector() { return { textContent: "" }; },
   });
   const context = vm.createContext({
@@ -142,6 +145,7 @@ test("protein quality is not shown for foods with no protein", () => {
   const element = () => ({
     style: {}, setAttribute() {},
     replaceChildren(...children) { this.children = children; },
+    append(...children) { this.children ||= []; this.children.push(...children); },
     querySelector() { return { textContent: "" }; },
   });
   const context = vm.createContext({
@@ -167,6 +171,7 @@ test("existing logged Wave water displays its barcode-based protein estimate", (
   const element = () => ({
     style: {}, setAttribute() {},
     replaceChildren(...children) { this.children = children; },
+    append(...children) { this.children ||= []; this.children.push(...children); },
     querySelector() { return { textContent: "" }; },
   });
   const context = vm.createContext({
@@ -196,6 +201,7 @@ test("daily pace markers align to the expected position on all macro bars", () =
   const element = () => ({
     style: {}, setAttribute() {},
     replaceChildren() {},
+    append(...children) { this.children ||= []; this.children.push(...children); },
     querySelector() { return { textContent: "" }; },
   });
   const context = vm.createContext({

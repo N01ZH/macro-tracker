@@ -577,13 +577,13 @@ html:root:is([data-theme="starter"],
     outline: 2px solid var(--reward-focus);
     outline-offset: 3px;
   }
-  & :is(.settings-panel select, .metric-select-label select, form input, form textarea) {
+  & :is(.settings-panel select, .metric-select-label select, form input, form textarea, .app-select, .app-input) {
     background-color: var(--paper);
     border-color: var(--reward-control-line);
     color: var(--ink);
     accent-color: var(--green);
   }
-  & :is(form input:focus, form textarea:focus, .settings-panel select:focus, .metric-select-label select:focus) {
+  & :is(form input:focus, form textarea:focus, .settings-panel select:focus, .metric-select-label select:focus, .app-select:focus, .app-input:focus) {
     border-color: var(--reward-focus);
     box-shadow: 0 0 0 2px var(--reward-focus);
   }

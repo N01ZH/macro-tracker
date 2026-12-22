@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f8f7f0">
     <title>Så fungerar beräkningarna · MacroTracker</title>
-    <link rel="stylesheet" href="styles.css?v=20261222-57">
-    <link rel="stylesheet" href="reward-themes.css?v=20261222-57">
+    <link rel="stylesheet" href="styles.css?v=20261222-60">
+    <link rel="stylesheet" href="reward-themes.css?v=20261222-60">
     <style>
       .math-page { width: min(100% - 32px, 860px); margin: 0 auto; padding: 24px 0 42px; }
       .math-page header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 24px; }
@@ -71,10 +71,11 @@
       </article>
 
       <article>
-        <h2>Recept och måltidsplan</h2>
+        <h2>Recept</h2>
         <p>För varje ingrediens räknas näringsvärdet om till den angivna mängden. Summan delas sedan med antalet portioner som receptet ger.</p>
         <code class="formula">Receptets näring per portion = summan av ingrediensernas näring ÷ receptets portioner</code>
-        <p>Inköpslistan skalar ingrediensmängderna efter planerade portioner och slår ihop ingredienser med samma namn och enhet. Den utför ingen automatisk omvandling mellan gram, milliliter och styck.</p>
+        <p>Om du redigerar receptets totaler (till exempel efter att vatten kokat bort) används dina totaler i stället för ingrediensernas summa. När receptet delas upp i matlådor får varje låda lika stor del, och en låda loggas som gram när totalvikten är känd.</p>
+        <code class="formula">Per matlåda = receptets totala näring ÷ antal lådor · Lådans vikt = total vikt ÷ antal lådor</code>
       </article>
 
       <article>

@@ -17,7 +17,7 @@ function createApp() {
   const element = () => ({
     hidden: false, disabled: false, textContent: "", value: "", handlers: {}, children: [],
     classList: { toggle() {} },
-    setAttribute() {},
+    setAttribute() {}, getAttribute: () => null,
     addEventListener(type, handler) { this.handlers[type] = handler; },
     append(...children) { this.children.push(...children); },
     focus() {}, reportValidity: () => true,
@@ -58,7 +58,7 @@ function createApp() {
     const from = source.indexOf(start);
     vm.runInContext(source.slice(from, source.indexOf(end, from)), context);
   }
-  return { context, get, stored, themes, allergies };
+  return { context, get, elements, stored, themes, allergies };
 }
 
 function trigger(element, type, target = element) {
@@ -181,10 +181,12 @@ test("signed-in account actions follow sign-in state without hiding guest countr
   assert.equal(app.get("account-signed-out").hidden, false);
   assert.equal(app.get("account-signed-in").hidden, true);
   assert.equal(app.get("account-signed-in-actions").hidden, true);
+  assert.equal(app.get("sync-tools").hidden, true);
   vm.runInContext('currentUser = { id: "user-1" }; renderAccountPanel()', app.context);
   assert.equal(app.get("account-signed-out").hidden, true);
   assert.equal(app.get("account-signed-in").hidden, false);
   assert.equal(app.get("account-signed-in-actions").hidden, false);
+  assert.equal(app.get("sync-tools").hidden, false);
 });
 
 test("a failed country save remains editable and does not show success", () => {
@@ -241,11 +243,12 @@ test("sign-out is blocked when unsaved device changes cannot be persisted", asyn
   assert.equal(vm.runInContext("currentUser.id", app.context), "user-1");
 });
 
-function createMainTabs() {
+function createMainTabs({ unlocked = true } = {}) {
   const app = createApp();
   const tabs = ["today", "meals", "analytics", "goals", "chatgpt"].map((name) => ({
     dataset: { mainTab: name }, attributes: {}, classList: { toggle() {} },
     setAttribute(name, value) { this.attributes[name] = value; },
+    getAttribute(name) { return this.attributes[name] ?? null; },
     addEventListener(type, handler) { this[type] = handler; },
     focus() { app.context.document.activeElement = this; },
   }));
@@ -259,9 +262,13 @@ function createMainTabs() {
   vm.runInContext(`resetGoalsForm = () => { globalThis.resetCalled = true; };
     renderGoalSetupForm = () => { globalThis.profileRendered = true; };
     refreshAccountInBackground = () => { globalThis.refreshCalled = true; };
-    renderAnalytics = () => { globalThis.analyticsRendered = true; };`, app.context);
+    renderAnalytics = () => { globalThis.analyticsRendered = true; };
+    globalThis.toasts = []; showToast = (message) => toasts.push(message);
+    selectSettingsTab = renderAccountPanel = renderCountrySettings = showModal = () => { globalThis.settingsOpened = true; };`, app.context);
+  if (unlocked) vm.runInContext('tabLockReason = () => "";', app.context);
+  tabs.forEach((tab) => app.elements.set(`main-tab-${tab.dataset.mainTab}`, tab));
   const source = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
-  const start = source.indexOf('document.querySelectorAll("[data-main-tab]")');
+  const start = source.indexOf("function selectMainTab(tab) {");
   const end = source.indexOf('document.querySelectorAll("[data-analytics-range]")', start);
   vm.runInContext(source.slice(start, end), app.context);
   return { app, tabs, panels };
@@ -319,6 +326,39 @@ test("main tab keys wrap, focus and activate tabs with their panels", () => {
   tabs[4].keydown({ key: "Tab", preventDefault() { prevented = true; } });
   assert.equal(prevented, false);
   assert.equal(app.context.document.activeElement, tabs[4]);
+});
+
+test("Meals needs sign-in and ChatGPT needs a paid role; locked tabs do not open", () => {
+  const { app, tabs, panels } = createMainTabs({ unlocked: false });
+  vm.runInContext("updateTabLocks()", app.context);
+  assert.equal(app.get("meals-tab-lock").hidden, false);
+  assert.equal(app.get("chatgpt-tab-lock").hidden, false);
+  tabs[1].click();
+  tabs[4].click();
+  assert.equal(panels[0].hidden, false);
+  assert.equal(panels[1].hidden, true);
+  assert.equal(panels[4].hidden, true);
+  assert.match(app.context.toasts[0], /sign in/i);
+  assert.equal(app.context.settingsOpened, true);
+
+  vm.runInContext('currentUser = { id: "user-1" }; rewards = { role: () => "free" }; updateTabLocks();', app.context);
+  assert.equal(app.get("meals-tab-lock").hidden, true);
+  assert.equal(app.get("chatgpt-tab-lock").hidden, false);
+  tabs[1].click();
+  assert.equal(panels[1].hidden, false);
+  tabs[4].click();
+  assert.equal(panels[4].hidden, true);
+  assert.match(app.context.toasts.at(-1), /Goat and Ultra instinkt/);
+
+  for (const role of ["goat", "ultra_instinkt"]) {
+    vm.runInContext(`rewards = { role: () => "${role}" }; updateTabLocks();`, app.context);
+    assert.equal(app.get("chatgpt-tab-lock").hidden, true);
+  }
+  tabs[4].click();
+  assert.equal(panels[4].hidden, false);
+  vm.runInContext('rewards = { role: () => "free" }; updateTabLocks();', app.context);
+  assert.equal(panels[4].hidden, true, "losing access leaves the locked tab");
+  assert.equal(panels[0].hidden, false);
 });
 
 test("theme preferences survive initialization and removed themes migrate safely", () => {

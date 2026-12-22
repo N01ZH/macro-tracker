@@ -17,7 +17,7 @@
     return pools.map((rarity) => [categories[rarity], 100 * weights[rarity] / total]);
   }
 
-  function init({ byId, appText, showModal, closeModal, showToast }) {
+  function init({ byId, appText, showModal, closeModal, showToast, onRoleChange = () => {} }) {
     const themes = [...root.MacroTrackerThemes, ...originals];
     const oldPreference = localStorage.getItem("macromate.theme");
     const originalGuest = ["light", "plain", "girly", "dark", "gray"].includes(oldPreference);
@@ -26,10 +26,36 @@
     const collection = byId("reward-collection");
     const find = (id) => themes.find((item) => item.id === id);
     const key = () => `macromate.appearance.${userId || "guest"}`;
-    const owned = () => userId ? status?.owned || [] : originalGuest ? originals.map((item) => item.id) : [];
+    const cacheKey = (name) => `macromate.${name}.${userId}`;
+    function readCache(name) {
+      try {
+        return JSON.parse(localStorage.getItem(cacheKey(name)) || "null");
+      } catch (error) {
+        return null;
+      }
+    }
+    function writeCache(data) {
+      try {
+        localStorage.setItem(cacheKey("owned-themes"), JSON.stringify(Array.isArray(data.owned) ? data.owned : []));
+        localStorage.setItem(cacheKey("role"), JSON.stringify(data.role));
+      } catch (error) {
+        console.error("Could not cache account rewards for this device:", error);
+      }
+    }
+    const cachedOwned = () => {
+      const list = readCache("owned-themes");
+      return Array.isArray(list) ? list.filter((id) => typeof id === "string") : [];
+    };
+    const owned = () => userId ? status?.owned || cachedOwned() : originalGuest ? originals.map((item) => item.id) : [];
+    const role = () => {
+      if (!userId) return null;
+      const value = status?.role ?? readCache("role");
+      return Object.hasOwn(roles, value) ? value : "free";
+    };
     const unlocked = (id) => id === "starter" || owned().includes(id);
     const mayTest = () => status?.role === "ultra_instinkt";
     const mayPreview = () => status?.role === "goat" || mayTest();
+    let reportedRole;
 
     function setCalendar(zone) {
       calendar = null;
@@ -116,6 +142,11 @@
       byId("theme-preview").hidden = !preview;
       byId("preview-title").textContent = preview ? `${appText(mayTest() ? "Dev test" : "Preview")} · ${find(preview).name}` : "";
       byId("account-role").textContent = status ? roles[status.role] : appText(userId ? "Role unavailable" : "Guest");
+      const currentRole = role();
+      if (currentRole !== reportedRole) {
+        reportedRole = currentRole;
+        onRoleChange(currentRole);
+      }
       byId("reward-count").textContent = status?.boxes || "";
       byId("reward-count").hidden = !status?.boxes;
       byId("reward-progress").value = status?.streak ?? 0;
@@ -158,6 +189,7 @@
         if (openDate) await new Promise((resolve) => setTimeout(resolve, 1600));
         if (request !== active) return;
         status = data;
+        writeCache(data);
         setCalendar(data.zone);
         try {
           localStorage.setItem(`macromate.zone.${userId}`, data.zone);
@@ -257,7 +289,7 @@
     });
     byId("reward-retry").addEventListener("click", () => refresh());
     byId("end-preview").addEventListener("click", stopPreview);
-    return { switchUser, select, render, refresh, day: () => calendar?.format(new Date()) };
+    return { switchUser, select, render, refresh, role, day: () => calendar?.format(new Date()) };
   }
 
   root.MacroTrackerRewards = Object.freeze({ init, availableOdds });
