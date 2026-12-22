@@ -6,6 +6,7 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 const foodData = require("../food-data-central.js");
+const mealTools = require("../meal-tools.js");
 
 function createApp({ videoWidth = 0, videoHeight = 0, capabilities = null, focusError = null, startGate = null, focusGate = null } = {}) {
   const elements = new Map();
@@ -33,7 +34,7 @@ function createApp({ videoWidth = 0, videoHeight = 0, capabilities = null, focus
     }
   }
   const sandbox = {
-    window: { MacroMateSupabase: { peekSession: () => null }, Html5Qrcode: Scanner, Html5QrcodeSupportedFormats: formats, MacroFoodDataCentral: foodData },
+    window: { MacroMateSupabase: { peekSession: () => null }, Html5Qrcode: Scanner, Html5QrcodeSupportedFormats: formats, MacroFoodDataCentral: foodData, MacroTrackerMealTools: mealTools },
     Html5Qrcode: Scanner,
     Html5QrcodeSupportedFormats: formats,
     navigator: { mediaDevices: { getUserMedia() {} } },
@@ -94,6 +95,23 @@ test("editing an invalid barcode releases native form validation before the next
   assert.ok(form.reportValidity());
   form.submit({ preventDefault() {}, currentTarget: form });
   assert.equal(context.lookup[0], input.value);
+});
+
+test("editing an invalid private product barcode clears its custom validation error", () => {
+  const { context } = createApp();
+  const form = context.document.getElementById("personal-product-form");
+  form.addEventListener = function (event, handler) { this[event] = handler; };
+  const source = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
+  const start = source.indexOf('byId("personal-product-form").addEventListener("input"');
+  const end = source.indexOf('byId("recipe-ingredient-form").addEventListener', start);
+  vm.runInContext(source.slice(start, end), context);
+  const input = {
+    name: "barcode",
+    error: "Enter a valid product barcode.",
+    setCustomValidity(message) { this.error = message; },
+  };
+  form.input({ target: input });
+  assert.equal(input.error, "");
 });
 
 test("scanner expands UPC-E using html5-qrcode result metadata", async () => {

@@ -6,6 +6,7 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 const goalTargets = require("../goal-targets.js");
+const mealTools = require("../meal-tools.js");
 
 function createApp() {
   const elements = new Map();
@@ -33,7 +34,7 @@ function createApp() {
     activityLevel: "moderate", trainingType: "strength", targetWeightKg: "80",
   };
   const context = vm.createContext({
-    window: { MacroMateSupabase: { peekSession: () => null }, MacroMateGoalTargets: goalTargets },
+    window: { MacroMateSupabase: { peekSession: () => null }, MacroMateGoalTargets: goalTargets, MacroTrackerMealTools: mealTools },
     localStorage: { getItem: (key) => stored.get(key) || null, setItem: (key, value) => stored.set(key, value) },
     document: { getElementById: get, createElement: element, documentElement: { dataset: {} }, querySelector: () => themeColor, querySelectorAll: () => themes },
     FormData: class {
@@ -242,13 +243,13 @@ test("sign-out is blocked when unsaved device changes cannot be persisted", asyn
 
 function createMainTabs() {
   const app = createApp();
-  const tabs = ["today", "analytics", "goals", "chatgpt"].map((name) => ({
+  const tabs = ["today", "meals", "analytics", "goals", "chatgpt"].map((name) => ({
     dataset: { mainTab: name }, attributes: {}, classList: { toggle() {} },
     setAttribute(name, value) { this.attributes[name] = value; },
     addEventListener(type, handler) { this[type] = handler; },
     focus() { app.context.document.activeElement = this; },
   }));
-  const panels = ["today", "analytics", "goals", "chatgpt"].map((name) => {
+  const panels = ["today", "meals", "analytics", "goals", "chatgpt"].map((name) => {
     const panel = app.get(`${name}-panel`);
     panel.dataset = { mainPanel: name };
     panel.hidden = name !== "today";
@@ -268,7 +269,7 @@ function createMainTabs() {
 
 test("the Goals main tab opens the goal editor and resumes sync when leaving", () => {
   const { app, tabs } = createMainTabs();
-  tabs[2].click();
+  tabs[3].click();
   assert.equal(app.get("goals-panel").hidden, false);
   assert.equal(app.get("today-panel").hidden, true);
   assert.equal(app.context.resetCalled, true);
@@ -280,12 +281,12 @@ test("the Goals main tab opens the goal editor and resumes sync when leaving", (
 
 test("analytics opens on the standard view after using Ultra macro", () => {
   const { app, tabs } = createMainTabs();
-  tabs[1].click();
+  tabs[2].click();
   trigger(app.get("analytics-ultra-button"), "click");
   assert.equal(app.get("analytics-ultra-view").hidden, false);
   assert.equal(app.get("analytics-standard-view").hidden, true);
   tabs[0].click();
-  tabs[1].click();
+  tabs[2].click();
   assert.equal(app.get("analytics-ultra-view").hidden, true);
   assert.equal(app.get("analytics-standard-view").hidden, false);
 });
@@ -303,20 +304,21 @@ test("main tab keys wrap, focus and activate tabs with their panels", () => {
       assert.equal(panels[index].hidden, index !== expected);
     });
   }
-  press(0, "ArrowLeft", 3);
-  press(3, "ArrowRight", 0);
+  press(0, "ArrowLeft", 4);
+  press(4, "ArrowRight", 0);
   press(0, "ArrowRight", 1);
-  assert.equal(app.context.analyticsRendered, true);
   press(1, "ArrowRight", 2);
-  assert.equal(app.context.resetCalled, true);
+  assert.equal(app.context.analyticsRendered, true);
   press(2, "ArrowRight", 3);
+  assert.equal(app.context.resetCalled, true);
+  press(3, "ArrowRight", 4);
   assert.equal(app.context.refreshCalled, true);
   press(3, "Home", 0);
-  press(0, "End", 3);
+  press(0, "End", 4);
   let prevented = false;
-  tabs[3].keydown({ key: "Tab", preventDefault() { prevented = true; } });
+  tabs[4].keydown({ key: "Tab", preventDefault() { prevented = true; } });
   assert.equal(prevented, false);
-  assert.equal(app.context.document.activeElement, tabs[3]);
+  assert.equal(app.context.document.activeElement, tabs[4]);
 });
 
 test("theme preferences survive initialization and removed themes migrate safely", () => {

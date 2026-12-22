@@ -23,7 +23,7 @@ jobs:
       - name: Prepare public site
         run: |
           mkdir -p _site/third_party
-          cp index.html styles.css app.js supabase-config.js supabase-client.js username-utils.js goal-targets.js protein-quality.js food-data-central.js localization.js restaurant-menus.js food-search.js theme-catalog.js rewards.js reward-themes.css _site/
+          cp index.html math.html styles.css app.js meal-tools.js supabase-config.js supabase-client.js username-utils.js goal-targets.js protein-quality.js food-data-central.js localization.js restaurant-menus.js food-search.js theme-catalog.js rewards.js reward-themes.css _site/
           cp third_party/html5-qrcode.min.js third_party/html5-qrcode.LICENSE _site/third_party/
       - uses: actions/upload-pages-artifact@v3
         with:

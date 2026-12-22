@@ -7,6 +7,7 @@ const test = require("node:test");
 const vm = require("node:vm");
 const goalTargets = require("../goal-targets.js");
 const proteinQuality = require("../protein-quality.js");
+const mealTools = require("../meal-tools.js");
 
 function createProfileTools() {
   const elements = new Map();
@@ -15,6 +16,7 @@ function createProfileTools() {
       MacroMateSupabase: { peekSession: () => null },
       MacroMateGoalTargets: goalTargets,
       MacroTrackerProteinQuality: proteinQuality,
+      MacroTrackerMealTools: mealTools,
     },
     localStorage: { getItem: () => null, setItem() {} },
     document: {

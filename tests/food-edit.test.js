@@ -9,6 +9,7 @@ const goalTargets = require("../goal-targets.js");
 const proteinQuality = require("../protein-quality.js");
 const foodData = require("../food-data-central.js");
 const restaurantMenus = require("../restaurant-menus.js");
+const mealTools = require("../meal-tools.js");
 
 function createApp() {
   const elements = new Map();
@@ -45,6 +46,7 @@ function createApp() {
       MacroFoodDataCentral: foodData,
       MacroTrackerRestaurantMenus: restaurantMenus,
       MacroTrackerFoodSearch: require("../food-search.js"),
+      MacroTrackerMealTools: mealTools,
     },
     localStorage: { getItem: () => null, setItem() {} },
     document: {
@@ -435,6 +437,23 @@ test("menu items without published nutrition do not prefill zero macros", async 
   assert.equal(app.elements.get("food-custom-details").hidden, false);
 });
 
+test("MAX nuggets are searchable in English and Swedish and use portion nutrition", async () => {
+  const app = createApp();
+  vm.runInContext('setFoodFormMode("fast-food")', app.context);
+  app.form.elements.restaurant.value = "Max";
+  app.form.elements.name.value = "chicken nuggets";
+  app.context.fetch = () => assert.fail("restaurant lookup must not call a provider");
+  await vm.runInContext("searchFoodProducts()", app.context);
+  const results = app.elements.get("food-search-results").children;
+  assert.deepEqual(results.map((result) => result.children[1].children[0].textContent),
+    ["Chicken nuggets - 4 bitar", "Chicken nuggets - 6 bitar", "Chicken nuggets - 9 bitar"]);
+  results[1].handlers.click();
+  assert.equal(app.form.elements.amount.value, "1");
+  assert.deepEqual(["calories", "protein", "carbs", "fat"].map((key) => app.form.elements[key].value),
+    ["283", "16.6", "22", "14.3"]);
+  assert.equal(restaurantMenus.searchRestaurant("Max", "kycklingnuggets 9").products[0].calories, 425);
+});
+
 test("one corrected search keeps Swedish nutrition checks and caches the real product", async () => {
   const app = createApp();
   const queries = [];
@@ -653,7 +672,8 @@ test("food-list edit click and form submit update the in-memory entry without re
   app.context.entry = entry;
   vm.runInContext("state.entries = [entry]; saveState = () => {}; render = () => {}; closeModal = () => {}; showToast = () => {}", app.context);
 
-  const clickStart = app.source.indexOf('byId("food-list").addEventListener("click"');
+  const firstClick = app.source.indexOf('byId("food-list").addEventListener("click"');
+  const clickStart = app.source.indexOf('byId("food-list").addEventListener("click"', firstClick + 1);
   const clickEnd = app.source.indexOf("\n});", clickStart) + 4;
   const submitStart = app.source.indexOf('byId("food-form").addEventListener("submit"');
   const submitEnd = app.source.indexOf('byId("barcode-form").addEventListener', submitStart);

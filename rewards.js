@@ -155,6 +155,7 @@
       render();
       try {
         const data = await root.MacroMateSupabase.rewardStatus(userId, openDate);
+        if (openDate) await new Promise((resolve) => setTimeout(resolve, 1600));
         if (request !== active) return;
         status = data;
         setCalendar(data.zone);
@@ -169,6 +170,7 @@
           const theme = find(data.prize);
           if (!theme) throw new Error("Unknown theme. Reload MacroTracker.");
           byId("reward-prize").textContent = `${appText("Unlocked")}: ${theme.name} · ${categories[theme.rarity]}`;
+          revealBox(theme);
           byId("wear-prize").hidden = false;
           byId("wear-prize").onclick = () => {
             select(theme.id);
@@ -180,11 +182,21 @@
         if (request !== active) return;
         console.error("Could not load account rewards:", error);
         message = "Rewards unavailable. Check your connection and try again.";
+        if (openDate) {
+          byId("reward-box-scene").classList.remove("is-opening");
+          byId("reward-box-scene").classList.add("is-error");
+          byId("reward-box-reveal").textContent = appText("The box couldn't be opened. Your reward is still safe; try again.");
+        }
         status = null;
         preview = null;
         restore();
       } finally {
         if (request === active) {
+          if (openDate && !status?.prize && byId("reward-box-scene").classList.contains("is-opening")) {
+            byId("reward-box-scene").classList.remove("is-opening");
+            byId("reward-box-scene").classList.add("is-error");
+            byId("reward-box-reveal").textContent = appText("No theme was returned. Your box is still safe; try again.");
+          }
           request = null;
           render();
           if (refreshPending) {
@@ -199,6 +211,25 @@
       byId("reward-prize").textContent = "";
       byId("wear-prize").hidden = true;
       byId("wear-prize").onclick = null;
+      byId("reward-box-scene").hidden = true;
+      byId("reward-box-scene").classList.remove("is-opening", "is-revealed", "is-error");
+      byId("reward-box-reveal").textContent = "";
+    }
+
+    function startBoxOpening() {
+      const scene = byId("reward-box-scene");
+      scene.hidden = false;
+      scene.classList.remove("is-revealed", "is-error");
+      scene.classList.add("is-opening");
+      byId("reward-box-reveal").textContent = appText("Opening your box…");
+    }
+
+    function revealBox(theme) {
+      const scene = byId("reward-box-scene");
+      scene.hidden = false;
+      scene.classList.remove("is-opening", "is-error");
+      scene.classList.add("is-revealed");
+      byId("reward-box-reveal").textContent = `${theme.name} · ${categories[theme.rarity]}`;
     }
 
     function switchUser(id) {
@@ -221,6 +252,7 @@
     byId("open-box").addEventListener("click", () => {
       if (request || !status?.next_box) return;
       clearPrize();
+      startBoxOpening();
       refresh(status.next_box);
     });
     byId("reward-retry").addEventListener("click", () => refresh());

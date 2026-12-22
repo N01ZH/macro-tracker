@@ -8,6 +8,7 @@ const vm = require("node:vm");
 const goalTargets = require("../goal-targets.js");
 const proteinQuality = require("../protein-quality.js");
 const foodData = require("../food-data-central.js");
+const mealTools = require("../meal-tools.js");
 
 function createAnalyticsApp() {
   const elements = new Map();
@@ -17,6 +18,7 @@ function createAnalyticsApp() {
       MacroMateGoalTargets: goalTargets,
       MacroTrackerProteinQuality: proteinQuality,
       MacroFoodDataCentral: foodData,
+      MacroTrackerMealTools: mealTools,
     },
     navigator: {},
     localStorage: { getItem: () => null, setItem() {} },
@@ -48,7 +50,7 @@ function localDateKey(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-test("weight chart separates equal start and target labels on a zero-based scale", () => {
+test("weight chart zooms around one weigh-in and keeps an equal target aligned", () => {
   const { context, elements } = createAnalyticsApp();
   context.window.MacroTrackerLocalization = require("../localization.js");
   vm.runInContext(`state.date = "2026-12-21";
@@ -58,14 +60,34 @@ test("weight chart separates equal start and target labels on a zero-based scale
   const chart = elements.get("weight-progress-chart").innerHTML;
   assert.match(chart, /Startvikt: <strong>80,5 kg<\/strong>/);
   assert.match(chart, /Målvikt: <strong>80,5 kg<\/strong>/);
-  assert.match(chart, /Skalan börjar vid 0 kg/);
+  assert.match(chart, /Skalan zoomar in på dina loggade vikter/);
+  assert.match(chart, /weight-chart-axis"[^>]*><span style="--weight-level:0%">80,25<\/span>/);
   assert.match(chart, /weight-baseline" style="--weight-level:0%"/);
   const [, bar] = chart.match(/weight-column" style="--weight-level:([^"]+)"/);
   assert.ok(parseFloat(bar) > 0 && parseFloat(bar) < 100);
   assert.ok(chart.includes(`weight-target-line" style="--weight-level:${bar}"`));
   assert.match(chart, /weight-bar-track"><span class="weight-bar"><\/span><svg class="weight-start-arrow"/);
   assert.doesNotMatch(chart, /tabindex=/);
+  assert.doesNotMatch(chart, /class="weight-trend"/);
   assert.match(elements.get("weight-history-list").innerHTML, /80,5 kg/);
+});
+
+test("weight chart joins consecutive bar tops without zooming out to a distant target", () => {
+  const { context, elements } = createAnalyticsApp();
+  vm.runInContext(`state.date = "2026-12-21";
+    state.profile = { targetWeightKg: 65, weightHistory: {
+      "2026-12-19": 80.5, "2026-12-20": 80, "2026-12-21": 80.25,
+    } }; renderWeightProgress();`, context);
+
+  const chart = elements.get("weight-progress-chart").innerHTML;
+  const tops = [...chart.matchAll(/weight-column" style="--weight-level:([\d.]+)%"/g)]
+    .map(([, level]) => 100 - Number(level));
+  const lines = [...chart.matchAll(/<line x1="0" y1="([\d.]+)" x2="100" y2="([\d.]+)"/g)]
+    .map(([, from, to]) => [Number(from), Number(to)]);
+  assert.deepEqual(lines, [[tops[0], tops[1]], [tops[1], tops[2]]]);
+  assert.ok(Math.max(...tops) - Math.min(...tops) >= 40);
+  assert.match(chart, /65 kg<\/strong> \(outside chart range\)/);
+  assert.doesNotMatch(chart, /weight-target-line/);
 });
 
 test("weight chart keeps all dates and provides a keyboard scroll region for long histories without a target", () => {
@@ -345,7 +367,8 @@ test("Ultra nutrient details list only foods with known positive amounts and esc
   assert.match(b12, /&lt;B12 food&gt;/);
   assert.doesNotMatch(b12, /Zero food|Unknown food|<B12 food>/);
   assert.match(b12, /2 of 3 foods have data/);
-  assert.match(b12, /62 % DRI/);
+  assert.match(b12, /62 % DRI \(partial\)/);
+  assert.match(b12, /100 % DRI equals<\/span> 3\.25 µg/);
 });
 
 test("DRI uses one mean reference, preserves unknown and zero, and follows age and sex", () => {
@@ -378,7 +401,7 @@ test("Today Ultra macros shares only today's foods and their saved details", () 
   assert.match(summary, /Caffeine: 16 mg; 1 of 1 foods have data/);
   assert.match(summary, /Sugars: 6 g; 1 of 1 foods have data/);
   assert.match(summary, /Vitamin C: Not available; 0 of 1 foods have data/);
-  assert.match(summary, /Vitamin D: 7.5 µg; 1 of 1 foods have data. 100 % DRI/);
+  assert.match(summary, /Vitamin D: 7\.5 µg; 1 of 1 foods have data\. 100 % DRI \(100 % DRI equals 7\.5 µg\)/);
 });
 
 test("compact food snapshots preserve Ultra totals and the ChatGPT summary", () => {

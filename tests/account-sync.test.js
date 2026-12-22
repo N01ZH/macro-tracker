@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const mealTools = require("../meal-tools.js");
 
 function createAccountApp({ cache, info, guest, legacy, previousGuest, previousCache, previousInfo, storedValues, failWriteKey, session, remote, compact = false, get = async () => remote, save = async () => {} }) {
   const today = new Date();
@@ -29,6 +30,7 @@ function createAccountApp({ cache, info, guest, legacy, previousGuest, previousC
         saveUserData: async (...args) => { writes.push(args); await save(...args); },
         compactStorageEnabled: () => compact,
       },
+      MacroTrackerMealTools: mealTools,
     },
     localStorage: {
       getItem: (name) => stored.has(name) ? stored.get(name) : null,

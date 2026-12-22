@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="sv">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f8f7f0">
+    <title>Så fungerar beräkningarna · MacroTracker</title>
+    <link rel="stylesheet" href="styles.css?v=20261222-57">
+    <link rel="stylesheet" href="reward-themes.css?v=20261222-57">
+    <style>
+      .math-page { width: min(100% - 32px, 860px); margin: 0 auto; padding: 24px 0 42px; }
+      .math-page header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 24px; }
+      .math-page header a { color: var(--green-dark); font-size: 13px; font-weight: 700; }
+      .math-page h1 { margin-bottom: 8px; }
+      .math-page .lead { max-width: 720px; margin-bottom: 20px; color: var(--muted); line-height: 1.6; }
+      .math-page article { margin: 12px 0; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+      .math-page h2 { margin: 0 0 9px; font-size: 17px; }
+      .math-page p, .math-page li { color: var(--muted); font-size: 13px; line-height: 1.65; }
+      .math-page p:last-child { margin-bottom: 0; }
+      .math-page ul { margin-bottom: 0; padding-left: 21px; }
+      .formula { display: block; overflow-wrap: anywhere; margin: 10px 0; padding: 11px 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); color: var(--ink); font: 600 13px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; }
+      .math-page .disclaimer { padding-left: 12px; border-left: 3px solid var(--green); }
+      @media (max-width: 480px) { .math-page { width: min(100% - 24px, 860px); padding-top: 16px; } .math-page article { padding: 14px; } }
+    </style>
+  </head>
+  <body>
+    <main class="math-page">
+      <header>
+        <a href="index.html">← MacroTracker</a>
+        <span class="eyebrow">ÖPPEN METODIK</span>
+      </header>
+      <h1>Så fungerar beräkningarna</h1>
+      <p class="lead">Här förklaras hur MacroTracker räknar näring från loggade livsmedel, uppskattade dagsmål, recept, trender, viktöversikter och temabelöningar. Formlerna beskriver appens nuvarande beräkningssätt, inte medicinska råd.</p>
+
+      <article>
+        <h2>Näring från livsmedel</h2>
+        <p>Värden från produktens etikett anges normalt per 100 g eller 100 ml. Appen skalar värdet efter mängden du loggar. Produkter som anges per portion multipliceras i stället med antalet portioner.</p>
+        <code class="formula">Loggad mängd (g/ml): näring = värde per 100 × mängd ÷ 100</code>
+        <code class="formula">Portionsprodukt: näring = värde per portion × antal portioner</code>
+        <code class="formula">Dagens total = summan av näringsvärdet från dagens loggade livsmedel</code>
+        <p>Exempel: 150 g av en produkt med 20 g protein per 100 g ger 20 × 150 ÷ 100 = 30 g protein. Uppgifter från streckkodsdatabaser kan vara ofullständiga eller felaktiga; jämför med förpackningen.</p>
+      </article>
+
+      <article>
+        <h2>Personliga kalorimål</h2>
+        <p>Om du anger födelsedatum, längd, vikt, aktivitetsnivå och träningstyp uppskattas viloförbrukningen med Mifflin–St Jeor-formeln:</p>
+        <code class="formula">Viloförbrukning (kcal/dag) = 10 × vikt (kg) + 6,25 × längd (cm) − 5 × ålder + könstillägg</code>
+        <ul>
+          <li>Man: +5; kvinna: −161; om kön inte anges: −78 (mittpunktsvärde).</li>
+          <li>Aktivitetsfaktor: stillasittande 1,20; lätt 1,375; måttlig 1,55; hög 1,725.</li>
+        </ul>
+        <code class="formula">Underhållsmål = viloförbrukning × aktivitetsfaktor</code>
+        <p>Appen justerar uppskattningen med 250 kcal utifrån målvikten: −250 vid viktnedgång, +250 vid viktuppgång och 0 om vikten ska behållas. Om målvikten saknas används det valda viktmålet. Kalorimålet avrundas till närmaste 50 kcal.</p>
+        <code class="formula">Kalorimål = avrunda till närmaste 50 (underhållsmål + viktjustering)</code>
+      </article>
+
+      <article>
+        <h2>Protein, fett och kolhydrater</h2>
+        <p>Proteinmålet baseras på aktuell vikt och vald träningstyp:</p>
+        <code class="formula">Protein (g/dag) = avrunda(vikt (kg) × proteinfaktor)</code>
+        <ul>
+          <li>Allmän träning: 1,2 g/kg.</li>
+          <li>Uthållighet: 1,4 g/kg.</li>
+          <li>Styrka: 2,0 g/kg.</li>
+          <li>Sport: 1,6 g/kg (även standard när träningstyp inte valts).</li>
+        </ul>
+        <p>Det uppskattade fettmålet är 30 % av kalorimålet, omräknat med 9 kcal per gram. Kolhydrater fyller den återstående energin med 4 kcal per gram och kan inte bli negativa.</p>
+        <code class="formula">Fett (g) = avrunda(kalorimål × 0,30 ÷ 9)</code>
+        <code class="formula">Kolhydrater (g) = max(0, avrunda((kalorimål − protein × 4 − fett × 9) ÷ 4))</code>
+        <p>Alla beräknade mål kan redigeras. De är startvärden, inte en individuell klinisk rekommendation.</p>
+      </article>
+
+      <article>
+        <h2>Recept och måltidsplan</h2>
+        <p>För varje ingrediens räknas näringsvärdet om till den angivna mängden. Summan delas sedan med antalet portioner som receptet ger.</p>
+        <code class="formula">Receptets näring per portion = summan av ingrediensernas näring ÷ receptets portioner</code>
+        <p>Inköpslistan skalar ingrediensmängderna efter planerade portioner och slår ihop ingredienser med samma namn och enhet. Den utför ingen automatisk omvandling mellan gram, milliliter och styck.</p>
+      </article>
+
+      <article>
+        <h2>Diagram, tempo och veckotrend</h2>
+        <p>Dagliga diagram visar summan för varje datum som andel av dagsmålet. Dagens jämförelselinje följer dagens förväntade tempo mellan kl. 07 och 22; före kl. 07 är förväntat värde 0 och från kl. 22 är det hela dagsmålet.</p>
+        <code class="formula">Måluppfyllelse (%) = loggad mängd ÷ dagsmål × 100</code>
+        <code class="formula">Förväntat mål hittills = dagsmål × begränsa((klockslag − 07:00) ÷ 15 timmar, 0, 1)</code>
+        <p>Veckovyn visar kalorier för de senaste sju datumen. Genomsnitt för veckan och jämförelsen med föregående vecka räknas bara på dagar med loggad mat; protein visas också som genomsnitt per loggad dag.</p>
+      </article>
+
+      <article>
+        <h2>Viktutveckling</h2>
+        <code class="formula">Förändring = senaste registrerade vikt − första registrerade vikt</code>
+        <code class="formula">Kvar till mål = målvikt − aktuell vikt</code>
+        <p>Kalorijämförelsen använder de senaste 30 avslutade dagarna. Dagar utan loggad mat räknas inte med. En dag räknas som över målet om dess summerade kalorier är högre än det aktuella dagsmålet.</p>
+      </article>
+
+      <article>
+        <h2>% DRI i Ultra Macro</h2>
+        <code class="formula">% DRI = känt intag av näringsämnet ÷ valt referensvärde × 100</code>
+        <p>Referensvärdet är appens genomsnitt av EU:s och Nordiska näringsrekommendationers vuxenvärden. Där värdet beror på ålder eller kön används den valda profilen; okänt kön ger mittpunkten för könsuppdelade värden. Personer under 18 år får ingen sådan jämförelse. Saknade livsmedelsuppgifter räknas inte som noll; därför markeras resultatet som delvis när inte alla loggade livsmedel har data. Detta är en ungefärlig jämförelse, inte ett officiellt personligt mål.</p>
+      </article>
+
+      <article>
+        <h2>Temalådor</h2>
+        <p>En dag kvalificerar när proteinmålet är nått och kalorierna ligger inom intervallet för viktmålet. Intervallen är inkluderande:</p>
+        <ul>
+          <li>Viktnedgång: 90–100 % av kalorimålet.</li>
+          <li>Viktuppgång: 100–110 %.</li>
+          <li>Behålla vikt eller inget viktmål: 90–110 %.</li>
+        </ul>
+        <p>Sju kvalificerade dagar i följd ger en låda. När alla kategorier har möjliga teman är kategorioddsen Common 62,5 %, Rare 25 %, Legendary 10 % och OG 2,5 %. Kategorier utan fler möjliga teman tas bort och de återstående oddsen räknas om proportionellt.</p>
+      </article>
+
+      <article>
+        <h2>Begränsningar</h2>
+        <p class="disclaimer">Målen är uppskattningar baserade på de uppgifter du anger. De tar inte hänsyn till hela din hälsosituation, och matdatabaser eller etiketter kan vara felaktiga. Kontakta vårdpersonal eller dietist om du behöver individuella kostråd.</p>
+      </article>
+    </main>
+  </body>
+</html>

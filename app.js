@@ -165,6 +165,8 @@ let summaryValid = false;
 let summaryUltraSignature = null;
 let legacyRecoveryPreview = null;
 let countryProfileBeforeEdit = null;
+let recipeDraft = [];
+let backupImportPreview = null;
 
 const byId = (id) => document.getElementById(id);
 const modals = ["food-modal", "scanner-modal", "settings-modal", "allergen-alert-modal", "rewards-modal"].map(byId);
@@ -429,6 +431,86 @@ function downloadDeviceData() {
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
+}
+
+function previewBackupFile(file) {
+  const preview = byId("backup-import-preview");
+  const status = byId("backup-import-status");
+  backupImportPreview = null;
+  preview.hidden = true;
+  status.textContent = "";
+  if (!file) return;
+  if (file.size > 10 * 1024 * 1024) {
+    status.textContent = "This backup is larger than 10 MB and was not opened.";
+    return;
+  }
+  file.text().then((text) => {
+    const data = window.MacroTrackerMealTools.validateBackup(JSON.parse(text));
+    const collections = window.MacroTrackerMealTools.normalizeCollections(data.profile);
+    backupImportPreview = { data, fileName: file.name };
+    byId("backup-preview-summary").textContent = `${file.name}: ${data.entries.length} food entries, ${collections.favorites.length} favorites, ${collections.products.length} private products, ${collections.recipes.length} recipes and ${Object.values(collections.plan).flat().length} planned meals. ${data.goals ? "Goals included." : "No goals included."}`;
+    preview.hidden = false;
+  }).catch((error) => {
+    console.error("Could not preview MacroTracker backup:", error);
+    status.textContent = error instanceof SyntaxError
+      ? "This file is not valid JSON. Your current data has not changed."
+      : `${error.message || "This backup could not be opened."} Your current data has not changed.`;
+  });
+}
+
+function importBackup(replace) {
+  const preview = backupImportPreview;
+  const status = byId("backup-import-status");
+  if (!preview) {
+    status.textContent = "Choose and review a backup file first.";
+    return;
+  }
+  if (replace && !window.confirm("Replace all current food logs, goals, profile, favorites, products, recipes and meal plans with this backup? Download a backup first if you may need the current data.")) return;
+  const previous = {
+    goals: state.goals,
+    entries: state.entries,
+    profile: state.profile,
+    localPastEntries,
+    cloudPastEntries,
+  };
+  try {
+    const currentEntries = JSON.parse(serializedState()).entries;
+    let importedEntries;
+    if (replace) {
+      state.goals = { ...DEFAULT_GOALS, ...(preview.data.goals || {}) };
+      state.profile = preview.data.profile || null;
+      importedEntries = preview.data.entries;
+    } else {
+      const byEntryId = new Map(currentEntries.map((entry) => [entry.id, entry]));
+      for (const entry of preview.data.entries) if (!byEntryId.has(entry.id)) byEntryId.set(entry.id, entry);
+      importedEntries = [...byEntryId.values()];
+      const mealTracker = window.MacroTrackerMealTools.mergeCollections(
+        mealCollections(),
+        preview.data.profile?.mealTracker,
+      );
+      state.profile = { ...(state.profile || {}), mealTracker };
+    }
+    state.entries = importedEntries.filter((entry) => entry.date === state.date);
+    localPastEntries = importedEntries.filter((entry) => entry.date !== state.date);
+    cloudPastEntries = [...localPastEntries];
+    if (!saveState()) throw new Error("The backup could not be saved. Your previous data was restored.");
+    backupImportPreview = null;
+    byId("backup-import-preview").hidden = true;
+    byId("backup-file-input").value = "";
+    status.textContent = replace
+      ? `Restored ${importedEntries.length} food entries and the selected backup's settings.`
+      : `Merged backup. Current goals and profile settings were kept; food entries and saved meal tools were added without replacing matching items.`;
+  } catch (error) {
+    state.goals = previous.goals;
+    state.entries = previous.entries;
+    state.profile = previous.profile;
+    localPastEntries = previous.localPastEntries;
+    cloudPastEntries = previous.cloudPastEntries;
+    status.textContent = error.message || "The backup could not be imported. Current data was not changed.";
+    return;
+  }
+  render();
+  renderGoalSetupForm();
 }
 
 function rolloverDate() {
@@ -1282,6 +1364,11 @@ function driText(item, references) {
   return `${percent > 0 && percent < 1 ? "<1" : Math.round(percent)} % DRI`;
 }
 
+function driReferenceText(item, references, locale) {
+  const value = references[item.key].toLocaleString(locale, { maximumFractionDigits: 4 });
+  return `${value} ${item.unit}`;
+}
+
 function ultraValue({ total, covered, count, unit }) {
   if (!covered) return "Not available";
   const amount = Number(total.toPrecision(4));
@@ -1306,7 +1393,8 @@ function renderUltra() {
       ? `<ul>${foods.map((entry) => `<li data-user-content>${escapeHtml(entry.name || appText("Unnamed food"))}</li>`).join("")}</ul>`
       : `<p>${appText("No foods with a known positive amount.")}</p>`;
     const percent = driText(item, references);
-    return `<details class="analytics-stat ultra-stat"><summary><span>${item.label}</span><strong>${ultraValue(item)}</strong><span>${item.covered} of ${item.count} foods have data</span>${percent ? `<b class="dri-value">${escapeHtml(percent)}</b>` : ""}</summary>${content}</details>`;
+    const reference = percent ? `<p><span>${appText("100 % DRI equals")}</span> ${driReferenceText(item, references, appLocale())}</p>` : "";
+    return `<details class="analytics-stat ultra-stat"><summary><span>${item.label}</span><strong>${ultraValue(item)}</strong><span>${item.covered} of ${item.count} foods have data</span>${percent ? `<b class="dri-value">${escapeHtml(percent)}${item.covered < item.count ? ` (${appText("partial")})` : ""}</b>` : ""}</summary>${reference}${content}</details>`;
   }).join("");
   const message = !state.entries.length ? "No foods logged today."
     : "Additional nutrients come from saved Open Food Facts or USDA product details. Existing logs are not refreshed automatically; older, custom, or edited foods may lack details. Missing values are excluded.";
@@ -1358,35 +1446,43 @@ function renderWeightProgress() {
     chart.textContent = appText("Log your first weigh-in to start the chart.");
     return;
   }
-  const peak = weights.reduce((max, [, weight]) => Math.max(max, weight), target ?? 0);
-  const step = [5, 10, 20, 25, 50, 100].find((size) => size >= peak / 4);
-  const high = Math.ceil(peak * 1.08 / step) * step;
-  const ticks = Array.from({ length: high / step + 1 }, (_, index) => index * step);
-  const level = (weight) => `--weight-level:${weight / high * 100}%`;
+  const [lowest, highest] = weights.reduce(([low, high], [, weight]) =>
+    [Math.min(low, weight), Math.max(high, weight)], [Infinity, -Infinity]);
+  const padding = Math.max(0.25, (highest - lowest) * 0.15);
+  const step = [0.25, 0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200]
+    .find((size) => size >= (highest - lowest + 2 * padding) / 5);
+  const low = Math.floor((lowest - padding) / step) * step;
+  const high = Math.ceil((highest + padding) / step) * step;
+  const ticks = Array.from({ length: (high - low) / step + 1 }, (_, index) => low + index * step);
+  const position = (weight) => (weight - low) / (high - low) * 100;
+  const level = (weight) => `--weight-level:${position(weight)}%`;
+  const targetVisible = target !== null && target >= low && target <= high;
   const startMarker = `<svg class="weight-start-arrow" viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h19m-5-4 5 4-5 4"/></svg>`;
   const chartLabel = escapeHtml(appText("Weight history chart"));
   chart.innerHTML = `<ul class="weight-chart-key" id="weight-chart-key">
       <li>${startMarker}<span>${appText("Starting weight")}: <strong>${formatWeight(weights[0][1])}</strong></span></li>
-      ${target === null ? "" : `<li><span class="weight-key-target" aria-hidden="true"></span><span>${appText("Target weight")}: <strong>${formatWeight(target)}</strong></span></li>`}
+      ${target === null ? "" : `<li>${targetVisible ? '<span class="weight-key-target" aria-hidden="true"></span>' : ""}<span>${appText("Target weight")}: <strong>${formatWeight(target)}</strong>${targetVisible ? "" : ` (${appText("outside chart range")})`}</span></li>`}
     </ul>
-    <p class="weight-chart-note" id="weight-chart-scale">${appText("The scale starts at 0 kg. Exact dates and weights are listed under View weigh-ins.")}</p>
+    <p class="weight-chart-note" id="weight-chart-scale">${appText("The scale zooms in on logged weights. The solid line connects weigh-ins; exact values are under View weigh-ins.")}</p>
     <div class="weight-chart-frame">
       <div class="weight-chart-axis" aria-hidden="true">${ticks.map((tick) =>
-        `<span style="${level(tick)}">${fmt(tick)}</span>`).join("")}</div>
+        `<span style="${level(tick)}">${tick.toLocaleString(appLocale(), { maximumFractionDigits: 2 })}</span>`).join("")}</div>
       <div class="weight-chart-scroll" role="region" aria-label="${chartLabel}" aria-describedby="weight-chart-key weight-chart-scale"${weights.length > 3 ? ' tabindex="0"' : ""}>
         <div class="weight-chart" style="--weight-count:${weights.length}" aria-hidden="true">
           <div class="weight-chart-grid">${ticks.map((tick) =>
-            `<span class="${tick ? "weight-grid-line" : "weight-grid-line weight-baseline"}" style="${level(tick)}"></span>`).join("")}</div>
+            `<span class="weight-grid-line${tick === low ? " weight-baseline" : ""}" style="${level(tick)}"></span>`).join("")}</div>
           ${weights.map(([date, weight], index) => {
             const day = dateFromKey(date);
             const reading = formatWeight(weight);
             const title = escapeHtml(`${dateLabel(day, { dateStyle: "medium" })} · ${reading}`);
+            const next = weights[index + 1];
+            const trend = next ? `<svg class="weight-trend" viewBox="0 0 100 100" preserveAspectRatio="none"><line x1="0" y1="${100 - position(weight)}" x2="100" y2="${100 - position(next[1])}" vector-effect="non-scaling-stroke"/></svg>` : "";
             return `<div class="weight-column" style="${level(weight)}" title="${title}">
-              <div class="weight-bar-track"><span class="weight-bar"></span>${index === 0 ? startMarker : ""}</div>
+              <div class="weight-bar-track"><span class="weight-bar"></span>${trend}${index === 0 ? startMarker : ""}</div>
               <div class="weight-reading"><span>${dateLabel(day, { month: "short", day: "numeric" })}</span><strong>${reading}</strong></div>
             </div>`;
           }).join("")}
-          ${target === null ? "" : `<div class="weight-target-track"><span class="weight-target-line" style="${level(target)}"></span></div>`}
+          ${targetVisible ? `<div class="weight-target-track"><span class="weight-target-line" style="${level(target)}"></span></div>` : ""}
         </div>
       </div>
     </div>`;
@@ -1489,7 +1585,7 @@ function buildChatGPTSummary() {
       "Additional nutrients use saved Open Food Facts or USDA product details. Older, custom, or edited foods may be missing; missing values are unknown, not zero.");
     for (const item of currentUltraTotals()) {
       const percent = driText(item, references);
-      lines.push(`${item.label}: ${ultraValue(item)}; ${item.covered} of ${item.count} foods have data.${percent ? ` ${percent}` : ""}`);
+      lines.push(`${item.label}: ${ultraValue(item)}; ${item.covered} of ${item.count} foods have data.${percent ? ` ${percent} (100 % DRI equals ${driReferenceText(item, references, "en-US")})` : ""}`);
     }
   }
   return lines.join("\n");
@@ -1526,6 +1622,7 @@ function refreshChatGPTSummary() {
 }
 
 function renderAnalytics() {
+  renderWeeklyTrend();
   const entries = allFoodEntries();
   const today = dateFromKey(state.date) || new Date();
   const todayKey = keyFromDate(today);
@@ -1695,6 +1792,22 @@ function paceText(total, goal, unit) {
     : `Behind pace by ${fmt(-diff)} ${unit} (${fmt(expected)} expected by now)`;
 }
 
+function renderWeeklyTrend() {
+  const trend = window.MacroTrackerMealTools.weeklyTrend(allFoodEntries(), state.goals, state.date);
+  const formatAverage = (value, unit) => value === null ? "—" : `${fmt(value)} ${unit}`;
+  const caloriesChange = trend.caloriesAverage !== null && trend.previousCaloriesAverage !== null
+    ? ` · ${trend.caloriesAverage > trend.previousCaloriesAverage ? "+" : ""}${fmt(trend.caloriesAverage - trend.previousCaloriesAverage)} kcal vs previous week`
+    : "";
+  byId("weekly-trend-summary").textContent = `${trend.loggedDays}/7 days logged · average ${formatAverage(trend.caloriesAverage, "kcal")} and ${formatAverage(trend.proteinAverage, "g protein")}${caloriesChange}`;
+  const goal = trend.calorieGoal || 1;
+  byId("weekly-trend-chart").innerHTML = trend.days.map((day) => {
+    const height = day.logged ? Math.max(3, Math.min(100, day.calories / goal * 100)) : 0;
+    const label = dateLabel(new Date(`${day.date}T12:00:00`), { weekday: "short" });
+    const title = `${label}, ${day.logged ? `${fmt(day.calories)} kcal, ${fmt(day.protein)} g protein` : "no food logged"}`;
+    return `<div class="weekly-trend-day" title="${escapeHtml(title)}"><span class="weekly-trend-value">${day.logged ? fmt(day.calories) : "—"}</span><span class="weekly-trend-track"><i style="--trend-height:${height}%"></i></span><span>${escapeHtml(label)}</span></div>`;
+  }).join("");
+}
+
 function renderPace(totals) {
   const units = { calories: "kcal", protein: "g", carbs: "g", fat: "g" };
   const progress = dayProgress();
@@ -1745,6 +1858,7 @@ function renderAdvice() {
 function render() {
   applyCountryLanguage();
   rewards?.render();
+  renderMeals();
   if (unreadableStorageKeys.has(activeStorageKey)) {
     const warning = byId("storage-error");
     warning.hidden = false;
@@ -1835,6 +1949,7 @@ function render() {
       <div class="food-stat"><strong>${fmt(entry.carbs)} g</strong><span>carbs</span></div>
       <div class="food-stat"><strong>${fmt(entry.fat)} g</strong><span>fat</span></div>
       <div class="food-actions">
+        <button class="icon-button favorite-food" type="button" aria-label="Save ${escapeHtml(entry.name)} as a favorite" data-save-favorite="${escapeHtml(entry.id)}">★</button>
         <button class="icon-button edit-food" type="button" aria-label="Edit ${escapeHtml(entry.name)}" data-entry-id="${escapeHtml(entry.id)}">Edit</button>
         <button class="icon-button remove-food" type="button" aria-label="Remove ${escapeHtml(entry.name)}" data-entry-id="${escapeHtml(entry.id)}">×</button>
       </div>`;
@@ -1961,6 +2076,157 @@ function addEntry(product, amount) {
   const saved = saveState();
   render();
   return saved;
+}
+
+function mealCollections() {
+  return window.MacroTrackerMealTools.normalizeCollections(state.profile);
+}
+
+function saveMealCollections(collections) {
+  const previousProfile = state.profile;
+  state.profile = { ...(state.profile || {}), mealTracker: collections };
+  if (!saveState()) {
+    state.profile = previousProfile;
+    renderMeals();
+    return false;
+  }
+  render();
+  return true;
+}
+
+function mealFoodOptions() {
+  const collections = mealCollections();
+  const options = new Map();
+  for (const product of [...collections.favorites, ...collections.products]) {
+    const normalized = window.MacroTrackerMealTools.normalizeProduct(product);
+    if (normalized && normalized.id) options.set(normalized.id, { ...product, ...normalized });
+  }
+  for (const entry of state.entries) {
+    const product = window.MacroTrackerMealTools.productFromEntry(entry);
+    if (product) options.set(`entry:${entry.id}`, { ...product, id: `entry:${entry.id}` });
+  }
+  return [...options.values()];
+}
+
+function fillMealSelect(select, options, emptyLabel) {
+  const previous = select.value;
+  select.replaceChildren();
+  if (!options.length) {
+    const option = document.createElement("option");
+    option.value = "";
+    option.textContent = emptyLabel;
+    select.append(option);
+    select.disabled = true;
+    return;
+  }
+  select.disabled = false;
+  for (const item of options) {
+    const option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = `${item.name}${item.brand ? ` · ${item.brand}` : ""}`;
+    select.append(option);
+  }
+  if (options.some((item) => item.id === previous)) select.value = previous;
+}
+
+function renderMeals() {
+  const planDateControl = byId("meal-plan-form")?.elements?.date;
+  if (!planDateControl) return;
+  const collections = mealCollections();
+  byId("meal-favorites").innerHTML = collections.favorites.length
+    ? collections.favorites.map((product) => `<div class="meal-item">
+        <span><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.brand || "")}</small></span>
+        <div><button class="button button-secondary" type="button" data-meal-action="add-favorite" data-item-id="${escapeHtml(product.id)}">Add today</button>
+        <button class="text-button" type="button" data-meal-action="delete-favorite" data-item-id="${escapeHtml(product.id)}">Remove</button></div>
+      </div>`).join("")
+    : '<p class="meal-empty">No favorites yet. Star a food in today’s log to save it here.</p>';
+  byId("meal-products").innerHTML = collections.products.length
+    ? collections.products.map((product) => `<div class="meal-item">
+        <span><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.brand || "")}${product.barcode ? ` · ${escapeHtml(product.barcode)}` : ""}</small></span>
+        <div><button class="text-button" type="button" data-meal-action="favorite-product" data-item-id="${escapeHtml(product.id)}">Favorite</button>
+        <button class="text-button" type="button" data-meal-action="delete-product" data-item-id="${escapeHtml(product.id)}">Remove</button></div>
+      </div>`).join("")
+    : '<p class="meal-empty">No private products saved yet.</p>';
+  const recipes = collections.recipes.filter((recipe) => typeof recipe.id === "string" && typeof recipe.name === "string");
+  byId("meal-recipes").innerHTML = recipes.length
+    ? recipes.map((recipe) => {
+      const nutrition = window.MacroTrackerMealTools.recipeNutrition(recipe.ingredients, recipe.servings);
+      if (!nutrition) return "";
+      return `<div class="meal-item">
+        <span><strong>${escapeHtml(recipe.name)}</strong><small>${fmt(nutrition.calories)} kcal · ${fmt(nutrition.protein)} g protein per serving</small></span>
+        <div><button class="button button-secondary" type="button" data-meal-action="add-recipe" data-item-id="${escapeHtml(recipe.id)}">Add today</button>
+        <button class="text-button" type="button" data-meal-action="delete-recipe" data-item-id="${escapeHtml(recipe.id)}">Remove</button></div>
+      </div>`;
+    }).join("")
+    : '<p class="meal-empty">Build a recipe from saved foods or today’s log.</p>';
+  byId("recipe-draft-list").innerHTML = recipeDraft.map((ingredient, index) =>
+    `<li>${escapeHtml(ingredient.food.name)} · ${fmt(ingredient.amount)} ${escapeHtml(ingredient.food.unit === "portion" ? "portion(s)" : ingredient.food.unit)}
+      <button class="text-button" type="button" data-meal-action="remove-draft-ingredient" data-item-id="${index}">Remove</button></li>`).join("");
+  const planRows = Object.entries(collections.plan).flatMap(([date, meals]) =>
+    meals.map((meal) => ({ ...meal, date, recipe: recipes.find((recipe) => recipe.id === meal.recipeId) })))
+    .filter((meal) => meal.recipe).sort((a, b) => a.date.localeCompare(b.date));
+  byId("meal-plan-list").innerHTML = planRows.length
+    ? planRows.map((meal) => `<div class="meal-item">
+        <span><strong>${escapeHtml(dateLabel(new Date(`${meal.date}T12:00:00`), { weekday: "short", month: "short", day: "numeric" }))} · ${escapeHtml(appText({ breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snack" }[meal.slot] || "Meal"))}: ${escapeHtml(meal.recipe.name)}</strong><small>${fmt(meal.servings)} planned serving(s)</small></span>
+        <button class="text-button" type="button" data-meal-action="delete-plan" data-item-id="${escapeHtml(meal.id)}" data-date="${escapeHtml(meal.date)}">Remove</button>
+      </div>`).join("")
+    : '<p class="meal-empty">No meals planned yet. Add a recipe above.</p>';
+  const automatic = window.MacroTrackerMealTools.shoppingList(collections);
+  const automaticHtml = automatic.map((item) => {
+    const checked = collections.groceryChecks[item.key] === true;
+    return `<label class="grocery-item ${checked ? "is-checked" : ""}"><input type="checkbox" data-auto-grocery-key="${escapeHtml(item.key)}" ${checked ? "checked" : ""}>
+      <span>${escapeHtml(item.name)}<small>${fmt(item.amount)} ${escapeHtml(item.unit === "portion" ? "portion(s)" : item.unit)}</small></span></label>`;
+  }).join("");
+  const manualHtml = collections.groceries.map((item) =>
+    `<label class="grocery-item ${item.checked ? "is-checked" : ""}"><input type="checkbox" data-manual-grocery-id="${escapeHtml(item.id)}" ${item.checked ? "checked" : ""}>
+      <span>${escapeHtml(item.name)}</span><button class="text-button" type="button" data-meal-action="delete-grocery" data-item-id="${escapeHtml(item.id)}">Remove</button></label>`).join("");
+  byId("meal-grocery-list").innerHTML = automaticHtml + manualHtml
+    || '<p class="meal-empty">Your shopping list is empty. Plan a recipe or add an item.</p>';
+  fillMealSelect(byId("recipe-food"), mealFoodOptions(), "Save a favorite, product or log a food first");
+  fillMealSelect(byId("meal-plan-recipe"), recipes, "Save a recipe first");
+  const planDate = planDateControl;
+  if (!planDate.value) {
+    planDate.min = state.date;
+    const lastDay = new Date(`${state.date}T12:00:00`);
+    lastDay.setDate(lastDay.getDate() + 6);
+    planDate.max = getLocalDateKey(lastDay);
+    planDate.value = state.date;
+  }
+}
+
+function saveFavoriteFromEntry(entry) {
+  const product = window.MacroTrackerMealTools.productFromEntry(entry);
+  if (!product) {
+    showToast("This food cannot be saved as a favorite because its serving details are incomplete.");
+    return;
+  }
+  const collections = mealCollections();
+  const duplicate = collections.favorites.some((item) =>
+    (product.barcode && item.barcode === product.barcode)
+    || (item.name.toLocaleLowerCase() === product.name.toLocaleLowerCase()
+      && (item.brand || "").toLocaleLowerCase() === product.brand.toLocaleLowerCase()));
+  if (duplicate) {
+    showToast("That food is already in your favorites.");
+    return;
+  }
+  collections.favorites.push({ ...product, id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}` });
+  if (saveMealCollections(collections)) showToast(`${product.name} saved to favorites.`);
+}
+
+function addFavoriteToLog(product) {
+  const amount = Number(product.defaultAmount) || (product.unit === "portion" ? 1 : 100);
+  if (addEntry(product, amount)) showToast(`${product.name} added to today's log.`);
+}
+
+function addRecipeToLog(recipe) {
+  const nutrition = window.MacroTrackerMealTools.recipeNutrition(recipe.ingredients, recipe.servings);
+  if (!nutrition) {
+    showToast("This recipe has invalid ingredients and cannot be added.");
+    return;
+  }
+  if (addEntry({ name: recipe.name, unit: "portion", ...nutrition }, 1)) {
+    showToast(`${recipe.name} added as one serving.`);
+  }
 }
 
 function openAddFoodForm() {
@@ -2565,10 +2831,19 @@ async function lookupBarcode(barcode, alternateBarcode = null) {
   const unavailableSources = [];
   let product = null;
   try {
+    const privateProducts = mealCollections().products;
+    for (const candidate of [barcode, alternateBarcode].filter(Boolean)) {
+      product = privateProducts.find((item) => item.barcode === candidate) || null;
+      if (product) {
+        product = { ...product, source: "Your private products" };
+        break;
+      }
+    }
     for (const [source, lookup] of [
       ["Open Food Facts", lookupOpenFoodFacts],
       ["USDA FoodData Central", lookupFoodDataCentral],
     ]) {
+      if (product) break;
       try {
         for (const candidate of [barcode, alternateBarcode].filter(Boolean)) {
           product = await lookup(candidate);
@@ -2769,6 +3044,11 @@ if (["theme-choices", "theme-plain", "theme-light", "theme-girly", "goal-glow", 
   "food-mode-choices", "food-mode-search", "food-mode-custom", "food-name-fields", "food-custom-details", "food-nutrition-fields",
   "analytics-standard-view", "analytics-ultra-view", "analytics-standard-button", "analytics-ultra-button", "analytics-weight-view", "analytics-weight-button", "ultra-results", "ultra-status", "summary-ultra-controls", "summary-ultra-status",
   "menu-source", "menu-custom", "food-nutrition-note", "weight-progress-chart", "target-weight", "rewards-button", "rewards-modal",
+  "meals-panel", "meal-favorites", "meal-products", "meal-recipes", "meal-plan-list", "meal-grocery-list", "recipe-draft-list",
+  "recipe-food", "meal-plan-recipe", "personal-product-form", "recipe-ingredient-form", "recipe-form", "meal-plan-form", "grocery-form",
+  "weekly-trend-summary", "weekly-trend-chart", "download-device-data-button", "backup-file-input", "backup-import-status",
+  "backup-import-preview", "backup-preview-summary", "backup-merge-button", "backup-replace-button",
+  "reward-box-scene", "reward-box-reveal",
   "country-summary", "country-suggestions", "change-country", "cancel-country", "goals-summary", "allergy-summary",
   "summary-calories", "summary-protein", "summary-carbs", "summary-fat",
   "change-allergies", "cancel-allergies"].some((id) => !byId(id))) {
@@ -3024,6 +3304,198 @@ byId("food-form").addEventListener("submit", (event) => {
   if (saved) showToast(`${name} added to today's log.`);
   showAddedAllergenAlert(product);
 });
+
+byId("food-list").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-save-favorite]");
+  if (!button) return;
+  const entry = state.entries.find((item) => item.id === button.dataset.saveFavorite);
+  if (entry) saveFavoriteFromEntry(entry);
+});
+
+byId("personal-product-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!form.reportValidity()) return;
+  const values = Object.fromEntries(new FormData(form));
+  const barcode = String(values.barcode || "").trim();
+  if (barcode && !window.MacroFoodDataCentral.isValidGtin(barcode)) {
+    form.elements.barcode.setCustomValidity("Enter a valid product barcode.");
+    form.elements.barcode.reportValidity();
+    return;
+  }
+  form.elements.barcode.setCustomValidity("");
+  const product = window.MacroTrackerMealTools.normalizeProduct({
+    id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+    name: String(values.name).trim(),
+    barcode,
+    unit: values.unit,
+    calories: Number(values.calories),
+    protein: Number(values.protein),
+    carbs: Number(values.carbs),
+    fat: Number(values.fat),
+  });
+  if (!product) {
+    showToast("Check the product name and nutrition values.");
+    return;
+  }
+  const collections = mealCollections();
+  const existing = barcode ? collections.products.find((item) => item.barcode === barcode) : null;
+  if (existing) {
+    product.id = existing.id;
+    collections.products = collections.products.map((item) => item.id === existing.id ? product : item);
+  } else collections.products.push(product);
+  if (saveMealCollections(collections)) {
+    form.reset();
+    showToast(existing ? "Your private barcode product was updated." : "Private barcode product saved.");
+  }
+});
+byId("personal-product-form").addEventListener("input", (event) => {
+  if (event.target.name === "barcode") event.target.setCustomValidity("");
+});
+
+byId("recipe-ingredient-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!form.reportValidity()) return;
+  const product = mealFoodOptions().find((item) => item.id === form.elements.food.value);
+  const amount = Number(form.elements.amount.value);
+  if (!product || !Number.isFinite(amount) || amount <= 0 || amount > 5000) {
+    showToast("Choose a saved food and a valid ingredient amount.");
+    return;
+  }
+  recipeDraft.push({
+    food: window.MacroTrackerMealTools.normalizeProduct(product),
+    amount,
+  });
+  form.elements.amount.value = product.unit === "portion" ? "1" : "100";
+  renderMeals();
+});
+
+byId("recipe-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!form.reportValidity()) return;
+  const name = form.elements.name.value.trim();
+  const servings = Number(form.elements.servings.value);
+  const nutrition = window.MacroTrackerMealTools.recipeNutrition(recipeDraft, servings);
+  if (!name || name.length > 100 || !nutrition) {
+    showToast("Add at least one valid ingredient and check the number of servings.");
+    return;
+  }
+  const collections = mealCollections();
+  collections.recipes.push({
+    id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+    name,
+    servings,
+    ingredients: recipeDraft.map((item) => ({ food: { ...item.food }, amount: item.amount })),
+  });
+  if (saveMealCollections(collections)) {
+    recipeDraft = [];
+    form.reset();
+    form.elements.servings.value = "2";
+    showToast(`${name} saved as a recipe.`);
+  }
+});
+
+byId("meal-plan-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!form.reportValidity()) return;
+  const date = form.elements.date.value;
+  const day = new Date(`${state.date}T12:00:00`);
+  const finalDay = new Date(day);
+  finalDay.setDate(finalDay.getDate() + 6);
+  const servings = Number(form.elements.servings.value);
+  const recipe = mealCollections().recipes.find((item) => item.id === form.elements.recipe.value);
+  const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T12:00:00`) : null;
+  if (!recipe || !Number.isFinite(servings) || servings <= 0 || servings > 100
+    || !parsedDate || getLocalDateKey(parsedDate) !== date
+    || date < state.date || date > getLocalDateKey(finalDay)) {
+    showToast("Choose a recipe and a date within the next seven days.");
+    return;
+  }
+  const collections = mealCollections();
+  collections.plan[date] = collections.plan[date] || [];
+  collections.plan[date].push({
+    id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+    recipeId: recipe.id,
+    slot: ["breakfast", "lunch", "dinner", "snack"].includes(form.elements.slot.value) ? form.elements.slot.value : "dinner",
+    servings,
+  });
+  if (saveMealCollections(collections)) showToast(`${recipe.name} added to your plan.`);
+});
+
+byId("grocery-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!form.reportValidity()) return;
+  const name = form.elements.name.value.trim();
+  if (!name || name.length > 100) return;
+  const collections = mealCollections();
+  collections.groceries.push({
+    id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+    name,
+    checked: false,
+  });
+  if (saveMealCollections(collections)) form.reset();
+});
+
+byId("meals-panel").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-meal-action]");
+  if (!button) return;
+  const action = button.dataset.mealAction;
+  const id = button.dataset.itemId;
+  const collections = mealCollections();
+  if (action === "remove-draft-ingredient") {
+    recipeDraft.splice(Number(id), 1);
+    renderMeals();
+    return;
+  }
+  if (action === "add-favorite") {
+    const product = collections.favorites.find((item) => item.id === id);
+    if (product) addFavoriteToLog(product);
+    return;
+  }
+  if (action === "favorite-product") {
+    const product = collections.products.find((item) => item.id === id);
+    if (product) saveFavoriteFromEntry({ ...product, amount: 100, calories: product.calories, protein: product.protein, carbs: product.carbs, fat: product.fat });
+    return;
+  }
+  if (action === "add-recipe") {
+    const recipe = collections.recipes.find((item) => item.id === id);
+    if (recipe) addRecipeToLog(recipe);
+    return;
+  }
+  if (action === "delete-favorite") collections.favorites = collections.favorites.filter((item) => item.id !== id);
+  else if (action === "delete-product") collections.products = collections.products.filter((item) => item.id !== id);
+  else if (action === "delete-recipe") collections.recipes = collections.recipes.filter((item) => item.id !== id);
+  else if (action === "delete-plan") {
+    const date = button.dataset.date;
+    collections.plan[date] = (collections.plan[date] || []).filter((item) => item.id !== id);
+    if (!collections.plan[date].length) delete collections.plan[date];
+  } else if (action === "delete-grocery") {
+    collections.groceries = collections.groceries.filter((item) => item.id !== id);
+  } else return;
+  saveMealCollections(collections);
+});
+
+byId("meals-panel").addEventListener("change", (event) => {
+  const checkbox = event.target;
+  if (checkbox.matches("[data-auto-grocery-key]")) {
+    const collections = mealCollections();
+    collections.groceryChecks[checkbox.dataset.autoGroceryKey] = checkbox.checked;
+    saveMealCollections(collections);
+  } else if (checkbox.matches("[data-manual-grocery-id]")) {
+    const collections = mealCollections();
+    collections.groceries = collections.groceries.map((item) =>
+      item.id === checkbox.dataset.manualGroceryId ? { ...item, checked: checkbox.checked } : item);
+    saveMealCollections(collections);
+  }
+});
+
+byId("backup-file-input").addEventListener("change", (event) => previewBackupFile(event.currentTarget.files?.[0]));
+byId("backup-merge-button").addEventListener("click", () => importBackup(false));
+byId("backup-replace-button").addEventListener("click", () => importBackup(true));
 
 byId("barcode-form").addEventListener("submit", (event) => {
   event.preventDefault();

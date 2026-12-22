@@ -7,21 +7,22 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261222-55">
-    <link rel="stylesheet" href="reward-themes.css?v=20261222-55">
-    <script src="supabase-config.js?v=20261222-55" defer></script>
-    <script src="username-utils.js?v=20261222-55" defer></script>
-    <script src="supabase-client.js?v=20261222-55" defer></script>
-    <script src="goal-targets.js?v=20261222-55" defer></script>
-    <script src="protein-quality.js?v=20261222-55" defer></script>
-    <script src="food-data-central.js?v=20261222-55" defer></script>
-    <script src="localization.js?v=20261222-55" defer></script>
-    <script src="food-search.js?v=20261222-55" defer></script>
-    <script src="restaurant-menus.js?v=20261222-55" defer></script>
-    <script src="theme-catalog.js?v=20261222-55" defer></script>
-    <script src="rewards.js?v=20261222-55" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261222-55" defer></script>
-    <script src="app.js?v=20261222-55" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261222-57">
+    <link rel="stylesheet" href="reward-themes.css?v=20261222-57">
+    <script src="supabase-config.js?v=20261222-57" defer></script>
+    <script src="username-utils.js?v=20261222-57" defer></script>
+    <script src="supabase-client.js?v=20261222-57" defer></script>
+    <script src="goal-targets.js?v=20261222-57" defer></script>
+    <script src="protein-quality.js?v=20261222-57" defer></script>
+    <script src="food-data-central.js?v=20261222-57" defer></script>
+    <script src="localization.js?v=20261222-57" defer></script>
+    <script src="food-search.js?v=20261222-57" defer></script>
+    <script src="restaurant-menus.js?v=20261222-57" defer></script>
+    <script src="meal-tools.js?v=20261222-57" defer></script>
+    <script src="theme-catalog.js?v=20261222-57" defer></script>
+    <script src="rewards.js?v=20261222-57" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261222-57" defer></script>
+    <script src="app.js?v=20261222-57" defer></script>
   </head>
   <body>
     <div class="black-pattern theme-art" aria-hidden="true">
@@ -291,6 +292,7 @@
 
         <div class="main-tabs" role="tablist" aria-label="Main views">
           <button class="main-tab active" id="main-tab-today" type="button" role="tab" aria-selected="true" aria-controls="today-panel" data-main-tab="today">Today</button>
+          <button class="main-tab" id="main-tab-meals" type="button" role="tab" aria-selected="false" aria-controls="meals-panel" data-main-tab="meals" tabindex="-1">Meals</button>
           <button class="main-tab" id="main-tab-analytics" type="button" role="tab" aria-selected="false" aria-controls="analytics-panel" data-main-tab="analytics" tabindex="-1">Analytics</button>
           <button class="main-tab" id="main-tab-goals" type="button" role="tab" aria-selected="false" aria-controls="goals-panel" data-main-tab="goals" tabindex="-1">Goals</button>
           <button class="main-tab" id="main-tab-chatgpt" type="button" role="tab" aria-selected="false" aria-controls="chatgpt-panel" data-main-tab="chatgpt" tabindex="-1">ChatGPT</button>
@@ -354,6 +356,87 @@
           </article>
         </section>
         </div>
+
+        <section id="meals-panel" class="main-panel" role="tabpanel" aria-labelledby="main-tab-meals" data-main-panel="meals" hidden>
+          <div class="tab-intro">
+            <p class="eyebrow">YOUR FOOD TOOLKIT</p>
+            <h2>Meals, recipes &amp; planning</h2>
+            <p>Save favorites, build recipes, plan meals and prepare a shopping list. Your saved products are private to this device or your signed-in account.</p>
+          </div>
+          <div class="meal-tools-grid">
+            <section class="card meal-tool-card">
+              <h3>Favorite foods</h3>
+              <p class="form-note">Save foods from today's log with the star button, then add them again in one tap.</p>
+              <div id="meal-favorites" class="meal-item-list" aria-live="polite"></div>
+            </section>
+            <section class="card meal-tool-card">
+              <h3>My barcode products</h3>
+              <p class="form-note">Add a product with its package values per 100 g/ml. It stays private and can be found by barcode on your next scan.</p>
+              <form id="personal-product-form" class="meal-form">
+                <label>Product name<input name="name" maxlength="100" required></label>
+                <div class="meal-form-row">
+                  <label>Barcode (optional)<input name="barcode" inputmode="numeric" pattern="[0-9]{8,14}" maxlength="14"></label>
+                  <label>Values per
+                    <select name="unit"><option value="g">100 g</option><option value="ml">100 ml</option></select>
+                  </label>
+                </div>
+                <div class="form-grid four">
+                  <label>Calories<input name="calories" type="number" min="0" max="1000" step="any" required></label>
+                  <label>Protein (g)<input name="protein" type="number" min="0" max="100" step="any" required></label>
+                  <label>Carbs (g)<input name="carbs" type="number" min="0" max="100" step="any" required></label>
+                  <label>Fat (g)<input name="fat" type="number" min="0" max="100" step="any" required></label>
+                </div>
+                <button class="button button-secondary" type="submit">Save my product</button>
+              </form>
+              <div id="meal-products" class="meal-item-list" aria-live="polite"></div>
+            </section>
+            <section class="card meal-tool-card">
+              <h3>Recipe builder</h3>
+              <form id="recipe-ingredient-form" class="meal-form">
+                <label>Ingredient from favorites, products or today's log
+                  <select name="food" id="recipe-food" required></select>
+                </label>
+                <div class="meal-form-row">
+                  <label>Amount<input name="amount" type="number" min="0.1" max="5000" step="any" value="100" required></label>
+                  <button class="button button-secondary" type="submit">Add ingredient</button>
+                </div>
+              </form>
+              <ul id="recipe-draft-list" class="meal-list"></ul>
+              <form id="recipe-form" class="meal-form">
+                <label>Recipe name<input name="name" maxlength="100" required></label>
+                <label>Servings the recipe makes<input name="servings" type="number" min="1" max="100" value="2" required></label>
+                <button class="button button-primary" type="submit">Save recipe</button>
+              </form>
+              <div id="meal-recipes" class="meal-item-list" aria-live="polite"></div>
+            </section>
+            <section class="card meal-tool-card">
+              <h3>7-day meal plan</h3>
+              <form id="meal-plan-form" class="meal-form">
+                <label>Date<input name="date" type="date" required></label>
+                <label>Meal
+                  <select name="slot">
+                    <option value="breakfast">Breakfast</option><option value="lunch">Lunch</option>
+                    <option value="dinner">Dinner</option><option value="snack">Snack</option>
+                  </select>
+                </label>
+                <label>Recipe<select name="recipe" id="meal-plan-recipe" required></select></label>
+                <label>Servings planned<input name="servings" type="number" min="0.1" max="100" step="any" value="1" required></label>
+                <button class="button button-primary" type="submit">Add to plan</button>
+              </form>
+              <div id="meal-plan-list" class="meal-item-list" aria-live="polite"></div>
+            </section>
+            <section class="card meal-tool-card">
+              <h3>Shopping list</h3>
+              <p class="form-note">Ingredients are combined from your planned recipes. You can also add items yourself.</p>
+              <form id="grocery-form" class="meal-form meal-form-inline">
+                <label class="sr-only" for="grocery-name">Shopping item</label>
+                <input id="grocery-name" name="name" maxlength="100" placeholder="Add an item" required>
+                <button class="button button-secondary" type="submit">Add</button>
+              </form>
+              <div id="meal-grocery-list" class="meal-item-list" aria-live="polite"></div>
+            </section>
+          </div>
+        </section>
 
         <section id="goals-panel" class="main-panel" role="tabpanel" aria-labelledby="main-tab-goals" data-main-panel="goals" hidden>
           <div class="tab-intro">
@@ -511,6 +594,11 @@
             </div>
           </div>
           <div class="analytics-summary" id="analytics-summary" aria-live="polite"></div>
+          <section class="card weekly-trend-card" aria-labelledby="weekly-trend-title">
+            <h3 id="weekly-trend-title">7-day trend</h3>
+            <p id="weekly-trend-summary" class="form-note"></p>
+            <div id="weekly-trend-chart" class="weekly-trend-chart" role="img" aria-label="Calories logged over the last seven days"></div>
+          </section>
           <div class="analytics-quality card" id="analytics-quality"></div>
           <div class="analytics-advice card" id="analytics-advice" aria-live="polite"></div>
           </div>
@@ -527,7 +615,7 @@
           <section id="analytics-weight-view" hidden>
             <div class="tab-intro">
               <h2>Weight goals</h2>
-              <p>Log your weight in Goals. The dashed line marks your target, not a prediction.</p>
+              <p>Log your weight in Goals. The dashed line marks your target when it is within the chart range.</p>
             </div>
             <div class="analytics-summary" id="weight-progress-summary"></div>
             <div class="card chart-card">
@@ -597,7 +685,7 @@
           <path d="M7 47c-3-7-3-16 0-23l3-6-2-2c-1-1-1-3-1-4l1-5c0-2 2-3 4-2 1-2 3-3 5-1 2-2 4-2 6 0 2-1 4 0 4 2l1 4c2 0 3 2 2 4l-5 5-7 6c5-1 9 1 12 4 3-8 9-12 16-11 10 1 15 9 14 19l-2 10c-12 5-36 6-50 0z"/>
           <path d="M12 5v5c0 2 2 3 4 2m1-8v6c0 2 2 3 4 2m2-8v6c0 2 2 3 4 2m1-2-5 1c-2 0-3 2-2 3 1 2 3 2 5 1l2-1m-18 4c3 2 7 3 11 2m-4 5c-1 5 0 9 3 12m9-8c4 0 8 2 10 6m5-13c5 1 8 4 9 8m-42 8c3 2 6 3 9 3m22 1c5 0 9-1 13-3"/>
         </svg>
-        <span>MADE FOR YOUR EVERYDAY</span>
+        <span><span>MADE FOR YOUR EVERYDAY</span><a class="footer-math-link" href="math.html" target="_blank" rel="noopener noreferrer">How calculations work</a></span>
       </footer>
     </div>
 
@@ -654,13 +742,13 @@
             <label>Brand (optional)<input name="brand" maxlength="100" placeholder="e.g. Example Foods"></label>
             <label>Ingredients (optional)<textarea name="ingredients" maxlength="2000" rows="2" placeholder="Paste the product ingredients to improve the protein estimate"></textarea></label>
             <label>Protein quality estimate
-              <select name="proteinQuality">
-                <option value="auto">Estimate from product details</option>
-                <option value="complete">Complete/high-quality source</option>
-                <option value="low">Lower-quality or added amino acids</option>
+              <select name="proteinQuality" aria-describedby="protein-quality-note">
+                <option value="auto">Automatic estimate</option>
+                <option value="complete">Complete protein source</option>
+                <option value="low">Lower quality / free amino acids</option>
               </select>
             </label>
-            <p class="form-note">Automatic estimates look for signals such as collagen, gelatin, or added free-form amino acids. Nutrition labels may not show enough detail, so you can adjust this.</p>
+            <p class="form-note" id="protein-quality-note">Automatic estimates look for signals such as collagen, gelatin, or added free-form amino acids. Nutrition labels may not show enough detail, so you can adjust this.</p>
           </div>
           <fieldset id="food-nutrition-fields" class="food-fields" hidden disabled>
             <label>Calories<span data-food-basis> / 100 g</span><input name="calories" type="number" min="0" max="1000" step="any" placeholder="e.g. 120" required></label>
@@ -715,6 +803,15 @@
         <p id="reward-message" role="status"></p>
         <button id="reward-retry" class="button button-secondary" type="button" hidden>Try again</button>
         <button id="open-box" class="button button-primary button-wide" type="button" disabled>Open box</button>
+        <div id="reward-box-scene" class="reward-box-scene" hidden aria-live="polite">
+          <div class="reward-color-burst" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div id="reward-box-art" class="reward-box-art" aria-hidden="true">
+            <span class="reward-box-lid"></span>
+            <span class="reward-box-body"></span>
+            <span class="reward-box-ribbon"></span>
+          </div>
+          <strong id="reward-box-reveal"></strong>
+        </div>
         <p id="reward-prize" role="status"></p>
         <button id="wear-prize" class="button button-secondary button-wide" type="button" hidden>Use theme</button>
         <p class="form-note">Only unowned themes are drawn. The odds adjust when a category is complete.</p>
@@ -815,10 +912,24 @@
               </div>
             </form>
           </section>
+          <section class="backup-tools" aria-labelledby="backup-tools-title">
+            <h3 id="backup-tools-title">Private data backup</h3>
+            <p class="form-note">Export or restore food logs, goals, profile, favorites, recipes and meal plans. Review a file before importing; nothing is replaced silently.</p>
+            <button class="button button-secondary button-wide" id="download-device-data-button" type="button">Download backup</button>
+            <label class="backup-file-label">Choose a MacroTracker backup
+              <input id="backup-file-input" type="file" accept="application/json,.json">
+            </label>
+            <p id="backup-import-status" class="account-message" role="status" aria-live="polite"></p>
+            <div id="backup-import-preview" hidden>
+              <p id="backup-preview-summary" class="form-note"></p>
+              <div class="account-actions">
+                <button class="button button-secondary" id="backup-merge-button" type="button">Merge backup</button>
+                <button class="button button-danger" id="backup-replace-button" type="button">Replace current data</button>
+              </div>
+            </div>
+          </section>
           <div id="account-signed-in-actions" hidden>
             <button class="button button-secondary button-wide" id="retry-sync-button" type="button">Retry sync</button>
-            <button class="button button-secondary button-wide" id="download-device-data-button" type="button">Download device data</button>
-            <p class="form-note">Save a private backup of this device's food logs and goals before resolving a sync conflict.</p>
             <button class="button button-secondary button-wide" id="signout-button" type="button">Sign out</button>
           </div>
         </div>

@@ -59,7 +59,7 @@ test("successful recovery removes the marker so a later mismatch can retry", () 
 test("all local application styles and scripts have a common cache version", () => {
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   const urls = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css)(?:\?[^"]*)?)"/g)].map((match) => match[1]);
-  assert.equal(urls.length, 15);
+  assert.equal(urls.length, 16);
   const workflow = fs.readFileSync(path.join(root, ".github/workflows/pages.yml"), "utf8");
   for (const url of urls) {
     const file = url.split("?")[0];
@@ -67,6 +67,12 @@ test("all local application styles and scripts have a common cache version", () 
   }
   const versions = urls.map((url) => new URL(url, "https://example.com/").searchParams.get("v"));
   assert.ok(versions.every((version) => version && version === versions[0]));
+});
+
+test("meal tools switch to a single column on mobile after the desktop grid rule", () => {
+  const styles = fs.readFileSync(path.join(root, "styles.css"), "utf8");
+  const mobileRules = styles.slice(styles.lastIndexOf("@media (max-width: 720px)"));
+  assert.match(mobileRules, /\.meal-tools-grid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
 });
 
 test("the HTML supplies mutually exclusive theme controls required by the app", () => {
@@ -119,12 +125,12 @@ test("Girly Pop artwork includes flowers, needles, and sugar piles", () => {
 
 test("main tabs have introductions and weight fields are separate from automatic goals", () => {
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
-  for (const id of ["today-panel", "goals-panel", "analytics-panel", "chatgpt-panel"]) {
+  for (const id of ["today-panel", "meals-panel", "goals-panel", "analytics-panel", "chatgpt-panel"]) {
     const panel = html.slice(html.indexOf(`id="${id}"`));
     assert.match(panel.slice(0, 800), /class="tab-intro"/, `${id} needs an introduction`);
   }
   const tabs = [...html.matchAll(/data-main-tab="([^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(tabs, ["today", "analytics", "goals", "chatgpt"]);
+  assert.deepEqual(tabs, ["today", "meals", "analytics", "goals", "chatgpt"]);
   const goals = html.slice(html.indexOf('id="goals-panel"'), html.indexOf('id="analytics-panel"'));
   assert.ok(goals.indexOf('id="goal-setup-form"') < goals.indexOf('id="goals-summary"'));
   assert.ok(goals.indexOf('id="weight-section"') < goals.indexOf('id="goal-setup-section"'));
@@ -137,7 +143,17 @@ test("footer presents the support address and a decorative bicep", () => {
   assert.match(footer, /For support email at <a href="mailto:idontcare@IamGmail\.com">idontcare@IamGmail\.com<\/a> ❤️/);
   assert.match(footer, /<svg class="footer-bicep"[^>]*aria-hidden="true"/);
   assert.match(footer, /MADE FOR YOUR EVERYDAY/);
+  assert.match(footer, /href="math\.html" target="_blank" rel="noopener noreferrer">How calculations work/);
   assert.doesNotMatch(footer, /Small steps/);
+});
+
+test("the public calculation guide includes documented formula sections", () => {
+  const html = fs.readFileSync(path.join(root, "math.html"), "utf8");
+  for (const heading of ["Näring från livsmedel", "Personliga kalorimål", "Protein, fett och kolhydrater", "Recept och måltidsplan", "% DRI i Ultra Macro", "Temalådor"]) {
+    assert.ok(html.includes(heading), `${heading} should be explained`);
+  }
+  assert.match(html, /Viloförbrukning \(kcal\/dag\) = 10 × vikt/);
+  assert.match(html, /Protein \(g\/dag\) = avrunda/);
 });
 
 test("goal arm starts with the under-goal illustration visible", () => {

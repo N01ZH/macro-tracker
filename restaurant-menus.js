@@ -10,6 +10,9 @@
         ["Cheeseburgare", 276.6, 11.8, 19.1, 17.1],
         ["Grand Chili Cheese ’n’ Bacon", 1034, 41, 63, 69],
         ["Grand Chili Cheese Plant Beef", 889, 32, 64, 54],
+        ["Chicken nuggets - 4 bitar", 189, 11, 14.6, 9.5, ["kyckling nuggets", "kycklingnuggets"]],
+        ["Chicken nuggets - 6 bitar", 283, 16.6, 22, 14.3, ["kyckling nuggets", "kycklingnuggets"]],
+        ["Chicken nuggets - 9 bitar", 425, 24.8, 32.9, 21.4, ["kyckling nuggets", "kycklingnuggets"]],
       ],
     },
     "McDonald's": {
@@ -55,8 +58,8 @@
     if (!Object.hasOwn(menus, restaurant)) return null;
     const { source, items } = menus[restaurant];
     const words = tokens(query);
-    const matches = (fuzzy) => items.filter(([name]) => {
-      const nameWords = tokens(name);
+    const matches = (fuzzy) => items.filter(([name, , , , , aliases = []]) => {
+      const nameWords = tokens([name, ...aliases].join(" "));
       return words.every((word) => nameWords.some((candidate) =>
         candidate.startsWith(word) || (fuzzy && near(word, candidate))));
     });

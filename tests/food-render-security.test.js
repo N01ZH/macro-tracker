@@ -6,6 +6,7 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 const proteinQuality = require("../protein-quality.js");
+const mealTools = require("../meal-tools.js");
 
 test("daily protein goal arm and glow follow the protein total and goal", () => {
   const elements = new Map();
@@ -15,7 +16,7 @@ test("daily protein goal arm and glow follow the protein total and goal", () => 
     querySelector() { return { textContent: "" }; },
   });
   const context = vm.createContext({
-    window: { MacroMateSupabase: { peekSession: () => null }, MacroTrackerProteinQuality: proteinQuality },
+    window: { MacroMateSupabase: { peekSession: () => null }, MacroTrackerProteinQuality: proteinQuality, MacroTrackerMealTools: mealTools },
     localStorage: { getItem: () => null },
     document: {
       getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
@@ -67,7 +68,7 @@ test("food units cannot inject HTML into the food log", () => {
   });
 
   const context = vm.createContext({
-    window: { MacroMateSupabase: { peekSession: () => null }, MacroTrackerProteinQuality: proteinQuality },
+    window: { MacroMateSupabase: { peekSession: () => null }, MacroTrackerProteinQuality: proteinQuality, MacroTrackerMealTools: mealTools },
     localStorage: { getItem: () => null },
     document: {
       getElementById(id) {
@@ -104,7 +105,7 @@ test("food badges only show declared or possible allergen matches", () => {
     querySelector() { return { textContent: "" }; },
   });
   const context = vm.createContext({
-    window: { MacroMateSupabase: { peekSession: () => null }, MacroTrackerProteinQuality: proteinQuality },
+    window: { MacroMateSupabase: { peekSession: () => null }, MacroTrackerProteinQuality: proteinQuality, MacroTrackerMealTools: mealTools },
     localStorage: { getItem: () => null },
     document: {
       getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
@@ -144,7 +145,7 @@ test("protein quality is not shown for foods with no protein", () => {
     querySelector() { return { textContent: "" }; },
   });
   const context = vm.createContext({
-    window: { MacroMateSupabase: { peekSession: () => null }, MacroTrackerProteinQuality: proteinQuality },
+    window: { MacroMateSupabase: { peekSession: () => null }, MacroTrackerProteinQuality: proteinQuality, MacroTrackerMealTools: mealTools },
     localStorage: { getItem: () => null },
     document: {
       getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
@@ -169,7 +170,7 @@ test("existing logged Wave water displays its barcode-based protein estimate", (
     querySelector() { return { textContent: "" }; },
   });
   const context = vm.createContext({
-    window: { MacroMateSupabase: { peekSession: () => null }, MacroTrackerProteinQuality: proteinQuality },
+    window: { MacroMateSupabase: { peekSession: () => null }, MacroTrackerProteinQuality: proteinQuality, MacroTrackerMealTools: mealTools },
     localStorage: { getItem: () => null },
     document: {
       getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
@@ -198,7 +199,7 @@ test("daily pace markers align to the expected position on all macro bars", () =
     querySelector() { return { textContent: "" }; },
   });
   const context = vm.createContext({
-    window: { MacroMateSupabase: { peekSession: () => null }, MacroTrackerProteinQuality: proteinQuality },
+    window: { MacroMateSupabase: { peekSession: () => null }, MacroTrackerProteinQuality: proteinQuality, MacroTrackerMealTools: mealTools },
     localStorage: { getItem: () => null },
     document: {
       getElementById(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); },
