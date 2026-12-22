@@ -48,6 +48,7 @@ function createApp() {
       MacroTrackerFoodSearch: require("../food-search.js"),
       MacroTrackerMealTools: mealTools,
     },
+    navigator: { mediaDevices: { enumerateDevices: async () => [] } },
     localStorage: { getItem: () => null, setItem() {} },
     document: {
       getElementById(id) {
@@ -101,6 +102,92 @@ test("add-food modes show the right fields and keep the portion editable", () =>
   assert.equal(app.elements.get("food-custom-details").hidden, false);
   assert.equal(app.elements.get("food-nutrition-fields").disabled, false);
   assert.equal(app.elements.get("food-submit-button").hidden, false);
+});
+
+test("meal-box mode lists all remaining boxes and uses the selected box", () => {
+  const app = createApp();
+  vm.runInContext(`state.profile = { mealTracker: { mealPreps: [
+    { id: "prep-1", name: "Chili", boxes: 3, remaining: 2, boxWeight: 500,
+      perBox: { calories: 600, protein: 40, carbs: 50, fat: 20 } },
+    { id: "prep-2", name: "Oats", boxes: 2, remaining: 1, boxWeight: 350,
+      perBox: { calories: 400, protein: 15, carbs: 60, fat: 10 } },
+  ] } }; setFoodFormMode("meal-preps");`, app.context);
+
+  const results = app.elements.get("food-meal-preps-results");
+  assert.equal(app.elements.get("food-meal-preps-section").hidden, false);
+  assert.equal(app.elements.get("food-name-fields").hidden, true);
+  assert.equal(results.children.length, 2);
+  assert.equal(results.children[0].children[0].children[0].textContent, "Chili");
+  assert.match(results.children[0].children[0].children[1].textContent, /2 of 3 boxes left/);
+  assert.equal(results.children[1].children[0].children[0].textContent, "Oats");
+
+  vm.runInContext(`logMealPrepBox = (id) => { globalThis.selectedPrep = id; return true; };
+    closeModal = () => { globalThis.foodModalClosed = true; };`, app.context);
+  results.children[1].handlers.click();
+  assert.equal(app.context.selectedPrep, "prep-2");
+  assert.equal(app.context.foodModalClosed, true);
+});
+
+test("favorite matching recognizes saved foods by barcode or name and brand", () => {
+  const app = createApp();
+  const byBarcode = vm.runInContext(`isFavoriteEntry(
+    { name: "Different label", brand: "Brand", barcode: "1234567890123" },
+    [{ name: "Original label", brand: "Other", barcode: "1234567890123" }])`, app.context);
+  const byName = vm.runInContext(`isFavoriteEntry(
+    { name: "Greek Yogurt", brand: "Farm", barcode: "" },
+    [{ name: "greek yogurt", brand: "farm", barcode: "" }])`, app.context);
+  const differentBrand = vm.runInContext(`isFavoriteEntry(
+    { name: "Greek Yogurt", brand: "Farm", barcode: "" },
+    [{ name: "Greek Yogurt", brand: "Other", barcode: "" }])`, app.context);
+  assert.equal(byBarcode, true);
+  assert.equal(byName, true);
+  assert.equal(differentBrand, false);
+});
+
+test("recipe editor exposes separate totals and ingredient modes", () => {
+  const app = createApp();
+  const recipe = {
+    id: "recipe-1", name: "Oat bowl", servings: 2,
+    ingredients: [{ food: { id: "oats", name: "Oats", unit: "g", calories: 380, protein: 13, carbs: 68, fat: 7 }, amount: 100 }],
+  };
+  vm.runInContext(`state.profile = { mealTracker: { favorites: [
+    { id: "yogurt", name: "Yogurt", unit: "g", calories: 60, protein: 5, carbs: 4, fat: 2 },
+  ] } };`, app.context);
+  app.context.recipeForTest = recipe;
+  vm.runInContext(`recipeEdit = { id: "recipe-1", mode: "choose", values: {},
+    ingredients: recipeForTest.ingredients.map((item) => ({
+      food: { ...window.MacroTrackerMealTools.normalizeProduct(item.food) }, amount: item.amount,
+    })) }`, app.context);
+  const choices = vm.runInContext("recipeEditFields(recipeForTest)", app.context);
+  assert.match(choices, /Edit total macros/);
+  assert.match(choices, /Edit ingredients/);
+
+  vm.runInContext('recipeEdit.mode = "ingredients"', app.context);
+  const ingredients = vm.runInContext("recipeEditFields(recipeForTest)", app.context);
+  assert.match(ingredients, /data-mode="ingredients"/);
+  assert.match(ingredients, /Save ingredients/);
+  assert.match(ingredients, /data-recipe-ingredient-amount="0"/);
+  assert.match(ingredients, /value="yogurt"/);
+
+  vm.runInContext('recipeEdit.mode = "totals"', app.context);
+  const totals = vm.runInContext("recipeEditFields(recipeForTest)", app.context);
+  assert.match(totals, /data-mode="totals"/);
+  assert.match(totals, /Save totals/);
+});
+
+test("camera picker retains only one labeled front-facing camera", async () => {
+  const app = createApp();
+  app.context.navigator.mediaDevices.enumerateDevices = async () => [
+    { kind: "videoinput", deviceId: "rear", label: "Back Camera" },
+    { kind: "videoinput", deviceId: "front-1", label: "Front Camera" },
+    { kind: "videoinput", deviceId: "front-2", label: "Selfie Camera" },
+    { kind: "videoinput", deviceId: "unknown", label: "USB Camera" },
+    { kind: "audioinput", deviceId: "mic", label: "Microphone" },
+  ];
+  await vm.runInContext("renderCameraChoices(null)", app.context);
+  const select = app.elements.get("camera-select");
+  assert.deepEqual(select.children.map((option) => option.value), ["", "rear", "front-1", "unknown"]);
+  assert.equal(app.elements.get("camera-choice").hidden, false);
 });
 
 test("food dialog follows the visual viewport and keeps focused fields visible", () => {
@@ -482,12 +569,55 @@ test("spelling suggestions stay bounded, ignore numbers, and work on local menus
   const { suggest } = require("../food-search.js");
   assert.equal(suggest("kyckilng", []), "kyckling");
   assert.equal(suggest("mjolk", []), "mjölk");
+  assert.equal(suggest("kokus grädde", []), "kokos grädde");
+  assert.equal(suggest("kokusgrädde", []), "kokosgrädde");
   assert.equal(suggest("flakex", [{ name: "Flakes" }]), "Flakes");
   assert.equal(suggest("12345678 30g", []), null);
   assert.equal(suggest("ris", []), null);
   assert.equal(suggest("testa", [{ name: "testo testu" }]), null);
+  const { searchAlternatives } = require("../food-search.js");
+  assert.deepEqual(searchAlternatives("kokus grädde", []), [
+    { query: "kokos grädde", corrected: true },
+    { query: "kokosgrädde", corrected: true },
+  ]);
+  assert.deepEqual(searchAlternatives("kokos grädde", []), [
+    { query: "kokosgrädde", corrected: false },
+  ]);
   assert.equal(restaurantMenus.searchRestaurant("Burger King", "whoppre").products[0].name, "Whopper");
   assert.equal(restaurantMenus.searchRestaurant("McDonald's", "bog").products.length, 0);
+});
+
+test("misspelled split compound searches can find a joined Swedish product name", async () => {
+  const app = createApp();
+  const queries = [];
+  app.form.elements.name.value = "kokus grädde";
+  app.context.fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname !== "/cgi/search.pl") assert.fail(`Unexpected provider request: ${url.pathname}`);
+    const term = url.searchParams.get("search_terms");
+    queries.push(term);
+    return {
+      ok: true,
+      json: async () => ({
+        products: term === "kokosgrädde" ? [{
+          code: "7340083491955",
+          product_name: "Ekologisk Kokosgrädde, 22%",
+          brands: "Garant",
+          countries_tags: ["en:sweden"],
+          nutriments: {
+            "energy-kcal_100g": 219,
+            proteins_100g: 2.2,
+            carbohydrates_100g: 3,
+            fat_100g: 22,
+          },
+        }] : [],
+      }),
+    };
+  };
+  await vm.runInContext("searchFoodProducts()", app.context);
+  assert.deepEqual(queries, ["kokus grädde", "kokos grädde", "kokosgrädde"]);
+  assert.equal(app.elements.get("food-search-results").children.length, 1);
+  assert.match(app.elements.get("food-search-status").textContent, /Similar spelling: kokosgrädde/);
 });
 
 test("a superseded spelling correction cannot replace results or start USDA", async () => {
