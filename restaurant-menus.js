@@ -1,6 +1,7 @@
 "use strict";
 
 (function exposeRestaurantMenus(root) {
+  const { near } = typeof module !== "undefined" ? require("./food-search.js") : root.MacroTrackerFoodSearch;
   const menus = {
     Max: {
       source: "https://www.max.se/maten/naringsvarden/",
@@ -54,12 +55,15 @@
     if (!Object.hasOwn(menus, restaurant)) return null;
     const { source, items } = menus[restaurant];
     const words = tokens(query);
+    const matches = (fuzzy) => items.filter(([name]) => {
+      const nameWords = tokens(name);
+      return words.every((word) => nameWords.some((candidate) =>
+        candidate.startsWith(word) || (fuzzy && near(word, candidate))));
+    });
+    const exact = matches(false);
     return {
       source,
-      products: items.filter(([name]) => {
-        const nameWords = tokens(name);
-        return words.every((word) => nameWords.some((candidate) => candidate.startsWith(word)));
-      }).map(([name, calories, protein, carbs, fat]) => ({
+      products: (exact.length ? exact : matches(true)).map(([name, calories, protein, carbs, fat]) => ({
         name, calories, protein, carbs, fat,
         brand: restaurant === "Mr York" ? "Mister York" : restaurant,
         ingredients: "", unit: "portion", defaultAmount: 1,

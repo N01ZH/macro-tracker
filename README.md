@@ -2,7 +2,7 @@
 
 A responsive daily food and macro tracker. Add or edit food manually, look up a packaged product by barcode, review week/month/lifetime nutrition charts, and track estimated protein quality. Guest data stays in the browser; signed-in users can sync food logs and goals with Supabase.
 
-Choose **Classic black** for the original black-and-orange look without the background artwork or header dragon, or choose **Black & orange** or **Girly Pop** for decorative artwork. All themes keep the footer arm and the arm beside the heading, which is red below today's protein goal and green when it is reached. The screen also glows when the protein goal is reached; both reset when the total falls below the goal or a new day starts.
+Open **Settings → Appearance** for the theme collection. New users start with **Daybreak**. **Classic black**, **Black & orange** and **Girly Pop** are the three original (OG) themes. The arm and screen glow react to the daily protein goal; both reset when the total falls below the goal or a new day starts.
 
 ## Run locally
 
@@ -20,9 +20,11 @@ Camera scanning uses a locally hosted, pinned html5-qrcode 2.3.8 release to read
 
 Product-name search shows products Open Food Facts lists for Sweden, with an image, name, brand, and package size when available. This listing is not a guarantee of current store availability. If Open Food Facts search returns no usable products, USDA FoodData Central is used to find candidates that are checked against Open Food Facts' Swedish listings; those checks can still fail if Open Food Facts is unavailable. USDA's shared demo quota is limited and its catalog may not contain the same products. Search terms are sent to the provider.
 
+Name search tries the original spelling first. If no usable result comes back, it can retry once with an unambiguous correction from common foods, brands or recent search results. For example, `kyckilng` can find `kyckling`. This is not a complete spelling dictionary. Suggestions never select a product automatically. Both searches tolerate one inserted, deleted, replaced or transposed letter in words of at least four letters; barcode digits are never corrected.
+
 **Fast food** searches a bundled selection of Swedish menu items by name, without network requests or barcodes. Items use per-portion nutrition. `restaurant-menus.js` contains values from the linked Swedish chain tables, with Big Mac and Whopper values cross-referenced against [Snabbmatskollen's Big Mac listing](https://snabbmatskollen.se/ratt/mcdonalds-big-mac) and [Burger King table](https://snabbmatskollen.se/kedjor/burger-king). Mister York's published product information does not provide the necessary macro values for the included dishes, so those require manual input. This is a starter catalog, not live menus; check current serving sizes, nutrition and allergens at the restaurant.
 
-Under **Goals**, set current weight, a target weight and training frequency to estimate daily targets. Strength training uses up to 2.0 g protein per kg of current weight. **Analytics → Weight goals** charts measured weights against the target and compares the last 30 completed days with logged food to your current calorie goal. Weigh-ins are stored with the profile, one per day, and sync for signed-in users. Previous weights without a recorded date are not backfilled into the chart.
+Under **Goals**, set current weight, a target weight and training frequency to estimate daily targets. Strength training uses up to 2.0 g protein per kg of current weight. **Analytics → Weight goals** shows zero-based weigh-in bars, an arrow pointing to the first weigh-in, and a dashed line for the target. Scroll the chart to see longer histories, or open **View weigh-ins** for exact dates and weights. The calorie comparison uses the last 30 completed days with logged food and your current calorie goal. Weigh-ins are stored with the profile, one per day, and sync for signed-in users. Previous weights without a recorded date are not backfilled into the chart.
 
 For a clearly identified single drink of up to 500 ml, lookup suggests the package size, including a size stated in the product name. If the size is unavailable or ambiguous, enter the amount manually. Volume used with per-100 g nutrition is estimated at 1 g per ml; actual density may differ. Check the amount and label before adding the food.
 
@@ -48,7 +50,22 @@ Select common allergies in Goals to display warnings when scanned or manually en
 
 Logged foods show **Allergic** only for a matching declared allergen and **Possible allergen** for trace or ingredient-text matches. The absence of a label does not mean the food is safe. These labels reflect the currently selected allergies and are not a safety determination. Available product allergen and trace tags are saved with the entry, including through edits and account sync; older and manually entered foods may lack them.
 
-Appearance offers Black & orange and Girly Pop. Existing Gray or Extra dark preferences move to Black & orange.
+## Theme boxes and roles
+
+After setting up accounts below, run **`supabase/rewards.sql`** in the project's Supabase SQL Editor before publishing the new client. It works with either food storage format. It creates separate account, completed-day and box tables plus a signup trigger and an authenticated RPC. It does not modify existing food logs. Accounts present at installation keep every OG theme; later registrations start with Daybreak. Rerunning the migration preserves roles and unlocks. A guest's old appearance preference stays local, never granting account ownership. Appearance choices are per device and account.
+
+**Free** includes all nutrition features and weekly rewards. **Goat** adds temporary previews of locked themes. **Ultra instinkt** is the developer role for testing themes without adding them to the collection. These are cosmetic features, not access to other users' data. To change a role, verify the intended account UUID under Authentication → Users, then run the following as project owner in SQL Editor, replacing the placeholder. Use `goat` or `free` to change or revert the role. Reload the account afterward.
+
+```sql
+update public.macromate_rewards
+set account_role = 'ultra_instinkt'
+where user_id = 'YOUR-VERIFIED-ACCOUNT-UUID'::uuid
+returning user_id, account_role;
+```
+
+The gift button shows closed days, today's provisional status, boxes and current odds. The first successful signed-in reward check activates the account's calendar and fixes its time zone. Signed-in entries include calorie/protein goals and weight direction so offline logs can count after sync. Imported guest entries and older logs without snapshots do not count. The server checks the saved log on sync or opening rewards, not via a scheduled job. Days close at midnight in the account zone. The first reconciliation after closing locks that day's goals. Late meals may fill gaps; already credited days and prizes are retained. Logs and goals are self-reported, not independently verified.
+
+Earn a box per seven consecutive completed days meeting the protein goal and the inclusive calorie range: loss 90–100%, gain 100–110%, maintenance or no goal 90–110%. A missing or missed day breaks the run. Each draw chooses a category on the server (12 Common: 62.5%, 5 Rare: 25%, 3 Legendary: 10%, 3 OG: 2.5%), then an unowned theme within it. Completed categories are excluded and the remaining weights are proportional. A complete collection keeps unopened boxes for future additions. Only the server records the prize; retrying the same box returns the same result.
 
 ## Accounts and cross-device sync
 
@@ -87,6 +104,10 @@ Nutrition analytics compare logged days with the current goals. The weekly view 
 
 Use **ChatGPT** to preview and edit a summary of your saved profile, allergies and goals. Select food logs for the last seven days (including today), **Today Ultra macros**, an inclusive custom date range, or lifetime aggregate totals without individual foods to show the preview and copy button. Today Ultra macros uses the same saved nutrient details and coverage as Analytics. Date ranges omit entries with no valid date; lifetime totals include them. Totals with missing values are marked partial. Changing the selection or today's Ultra food log replaces edits to the preview. It excludes account details and credentials, but can include sensitive health information. **Copy & open ChatGPT** copies the preview and opens ChatGPT separately; no summary is sent automatically. Paste and send it there only if you choose to share it with OpenAI. If clipboard access is blocked, copy the preview manually. A phone may open the ChatGPT app if it handles the link; otherwise it opens in a browser.
 
+**% DRI** in Ultra macro and its summary is an app comparison, not an official combined recommendation. It divides the known daily amount by the arithmetic mean of [EU Annex XIII](https://www.legislation.gov.uk/eur/2011/1169/annex/XIII) and [NNR 2023 adult RI/AI](https://pub.norden.org/nord2023-003/overview-of-nnr2023-tables.html) in the same unit. B1 and B3 use [age-group daily conversions](https://matdata.se/en/reference-values/). Vitamin D increases at age 75. The default for missing age is 25–50; unspecified sex uses the midpoint of Nordic values. No percentage is shown for known minors, missing amounts or nutrients without paired references. Partial totals are labelled. Pregnancy, lactation and individual medical needs are not modelled.
+
 ## Tests
 
 Run the focused tests with `node --test tests/*.test.js`.
+
+`tests/rewards.sql` is for an isolated PostgreSQL test database only, with a mock `auth.users`, `auth.uid()` reading `request.jwt.claim.sub`, and the schema and rewards migration installed. It rolls back its synthetic fixture. Do not run the fixture in a real project.

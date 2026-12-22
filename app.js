@@ -167,7 +167,7 @@ let legacyRecoveryPreview = null;
 let countryProfileBeforeEdit = null;
 
 const byId = (id) => document.getElementById(id);
-const modals = ["food-modal", "scanner-modal", "settings-modal", "allergen-alert-modal"].map(byId);
+const modals = ["food-modal", "scanner-modal", "settings-modal", "allergen-alert-modal", "rewards-modal"].map(byId);
 
 function loadState(storageKey = GUEST_STORAGE_KEY, fallbackKey = null) {
   try {
@@ -455,6 +455,7 @@ function saveState() {
   rolloverDate();
   editCount += 1;
   if (currentUser) {
+    updateRewardGoals();
     syncInfo = syncInfo || { revision: null, dirty: true, importedGuestIds: [], pendingGuestIds: [] };
     syncInfo.dirty = true;
   }
@@ -668,7 +669,10 @@ async function syncAccountNow(retryOnConflict = true) {
     syncInfo.dirty = JSON.stringify(state) !== snapshot;
     persistSyncInfo();
     if (syncInfo.dirty) scheduleAccountSync();
-    else byId("sync-status").textContent = "Your data syncs to your account.";
+    else {
+      byId("sync-status").textContent = "Your data syncs to your account.";
+      rewards?.refresh();
+    }
   }
 }
 
@@ -731,7 +735,9 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
     }
     if (activation !== activationGeneration) return false;
   }
+  if (currentUser?.id !== user.id) clearSummaryPreview();
   currentUser = user;
+  rewards?.switchUser(user.id);
   activeStorageKey = `${ACCOUNT_STORAGE_PREFIX}${user.id}`;
   localPastEntries = loadPastEntries(activeStorageKey);
   cloudSyncReady = false;
@@ -855,6 +861,7 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
     return false;
   }
   if (activation !== activationGeneration) return false;
+  rewards?.refresh();
   setAccountMessage("");
   if (!remoteData && !bootstrap && !guestData?.profile) {
     closeModal(byId("settings-modal"));
@@ -873,7 +880,32 @@ function persistActiveState() {
   if (currentUser) accountStorageBaseline = serialized;
 }
 
+let rewards = null;
+
+function updateRewardGoals() {
+  const weight = state.profile?.weightKg;
+  const target = state.profile?.targetWeightKg;
+  const direction = Number.isFinite(weight) && Number.isFinite(target)
+    ? target < weight ? "lose" : target > weight ? "gain" : "maintain"
+    : ["lose", "gain"].includes(state.profile?.weightGoal) ? state.profile.weightGoal : "maintain";
+  const { calories, protein } = state.goals;
+  const today = rewards?.day() || state.date;
+  for (const entry of state.entries) {
+    if (!Array.isArray(entry.rewardGoal)) continue;
+    const [kcal, grams, mode, , day = entry.date] = entry.rewardGoal;
+    if (entry.rewardGoal.length && day !== today) continue;
+    if (kcal !== calories || grams !== protein || mode !== direction) {
+      // Keep repeated barcode metadata shareable unless goals or the local date differ.
+      const goal = [calories, protein, direction];
+      if (entry.rewardGoal.length || today !== entry.date) goal.push(entry.rewardGoal.length ? Date.now() : null);
+      if (today !== entry.date) goal.push(today);
+      entry.rewardGoal = goal;
+    }
+  }
+}
+
 function setTheme(theme) {
+  if (rewards) return rewards.select(theme);
   if (!["light", "girly", "plain"].includes(theme)) theme = "light";
   document.documentElement.dataset.theme = theme;
   localStorage.setItem(THEME_STORAGE_KEY, theme);
@@ -882,6 +914,11 @@ function setTheme(theme) {
 }
 
 function initializeTheme() {
+  if (window.MacroTrackerRewards) {
+    rewards = window.MacroTrackerRewards.init({ byId, appText, showModal, closeModal, showToast });
+    rewards.switchUser(currentUser?.id ?? null);
+    return;
+  }
   const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
   setTheme(savedTheme);
 }
@@ -893,6 +930,7 @@ function setAccountMessage(message, isError = false) {
 }
 
 function renderAccountPanel() {
+  rewards?.render();
   const signedIn = Boolean(currentUser);
   byId("account-signed-out").hidden = signedIn;
   byId("account-signed-in").hidden = !signedIn;
@@ -1180,7 +1218,7 @@ function extractUltraNutrients(nutriments, product = {}) {
 }
 
 function ultraSignature() {
-  return JSON.stringify([activeStorageKey, state.date, state.entries]);
+  return JSON.stringify([activeStorageKey, state.date, state.entries, driReferences(state.profile)]);
 }
 
 function ultraProductBasis(entry) {
@@ -1213,6 +1251,37 @@ function currentUltraTotals() {
   return ultraTotals(state.entries);
 }
 
+// EU 1169/2011 Annex XIII and NNR 2023 tables 12–15; units match ULTRA_NUTRIENTS.
+function driReferences(profile) {
+  const age = profile?.birthDate ? calculateAgeFromBirthDate(profile.birthDate) : profile?.age;
+  if (age != null && age < 18) return {};
+  const band = age >= 18 && age < 25 ? 0 : age > 70 ? 3 : age > 50 ? 2 : 1;
+  const reference = (eu, women, men = women) => {
+    const nordic = profile?.sex === "female" ? women : profile?.sex === "male" ? men : (women + men) / 2;
+    return (eu + nordic) / 2;
+  };
+  return {
+    potassium: reference(2000, 3500), calcium: reference(800, band === 0 ? 1000 : 950),
+    iron: reference(14, [15, 15, 8, 7][band], 9), magnesium: reference(375, 300, 350),
+    phosphorus: reference(700, band === 0 ? 550 : 520),
+    zinc: reference(10, [9.7, 9.7, 9.5, 9.3][band], [12.7, 12.7, 12.4, 12.1][band]),
+    "vitamin-a": reference(800, band === 3 ? 650 : 700, band === 3 ? 750 : 800),
+    "vitamin-c": reference(80, 95, 110), "vitamin-d": reference(5, age >= 75 ? 20 : 10),
+    "vitamin-e": reference(12, band >= 2 ? 9 : 10, 11), "vitamin-k": reference(75, 65, 75),
+    "vitamin-b1": reference(1.1, [0.94, 0.9, 0.83, 0.82][band], [1.2, 1.1, 1, 1][band]),
+    "vitamin-b2": reference(1.4, 1.6),
+    "vitamin-pp": reference(16, [15, 14.4, 13.3, 13.1][band], [18.9, 18.1, 16.5, 16.2][band]),
+    "vitamin-b5": reference(6, 5), "vitamin-b6": reference(1.4, 1.6, band === 3 ? 1.7 : 1.8),
+    "vitamin-b7": reference(50, 40), "vitamin-b9": reference(200, 330), "vitamin-b12": reference(2.5, 4),
+  };
+}
+
+function driText(item, references) {
+  if (!item.covered || !references[item.key]) return "";
+  const percent = 100 * item.total / references[item.key];
+  return `${percent > 0 && percent < 1 ? "<1" : Math.round(percent)} % DRI`;
+}
+
 function ultraValue({ total, covered, count, unit }) {
   if (!covered) return "Not available";
   const amount = Number(total.toPrecision(4));
@@ -1220,6 +1289,7 @@ function ultraValue({ total, covered, count, unit }) {
 }
 
 function renderUltra() {
+  const references = driReferences(state.profile);
   const logged = Object.entries(ANALYTICS_METRICS).map(([key, { label, unit }]) => {
     const values = state.entries.map((entry) => entry[key]).filter((value) =>
       value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value)) && Number(value) >= 0);
@@ -1235,7 +1305,8 @@ function renderUltra() {
     const content = foods.length
       ? `<ul>${foods.map((entry) => `<li data-user-content>${escapeHtml(entry.name || appText("Unnamed food"))}</li>`).join("")}</ul>`
       : `<p>${appText("No foods with a known positive amount.")}</p>`;
-    return `<details class="analytics-stat ultra-stat"><summary><span>${item.label}</span><strong>${ultraValue(item)}</strong><span>${item.covered} of ${item.count} foods have data</span></summary>${content}</details>`;
+    const percent = driText(item, references);
+    return `<details class="analytics-stat ultra-stat"><summary><span>${item.label}</span><strong>${ultraValue(item)}</strong><span>${item.covered} of ${item.count} foods have data</span>${percent ? `<b class="dri-value">${escapeHtml(percent)}</b>` : ""}</summary>${content}</details>`;
   }).join("");
   const message = !state.entries.length ? "No foods logged today."
     : "Additional nutrients come from saved Open Food Facts or USDA product details. Existing logs are not refreshed automatically; older, custom, or edited foods may lack details. Missing values are excluded.";
@@ -1287,25 +1358,38 @@ function renderWeightProgress() {
     chart.textContent = appText("Log your first weigh-in to start the chart.");
     return;
   }
-  const values = weights.map(([, weight]) => weight);
-  if (target !== null) values.push(target);
-  const high = Math.max(...values) * 1.15;
-  const y = (weight) => 24 + 180 * (1 - weight / high);
-  const width = Math.max(480, 100 + weights.length * 65);
-  const targetLine = target === null ? "" : `<line class="weight-target-line" x1="68" x2="${width - 16}" y1="${y(target)}" y2="${y(target)}"/>
-    <text x="${width - 16}" y="${y(target) - 6}" text-anchor="end">${appText("Target weight")}: ${formatWeight(target)}</text>`;
-  const startY = y(weights[0][1]);
-  chart.innerHTML = `<div class="weight-chart-scroll"><svg class="weight-chart" style="min-width:${width}px" viewBox="0 0 ${width} 245" role="img" aria-label="${appText("Weight history chart")}">
-    <line class="weight-axis" x1="68" x2="${width - 16}" y1="204" y2="204"/>
-    ${weights.map(([date, weight], index) => {
-      const x = 82 + index * 65;
-      return `<rect class="weight-bar" x="${x}" y="${y(weight)}" width="36" height="${204 - y(weight)}" rx="5"><title>${date}: ${formatWeight(weight)}</title></rect>
-        <text x="${x + 18}" y="222" text-anchor="middle">${dateLabel(dateFromKey(date), { month: "short", day: "numeric" })}</text>`;
-    }).join("")}
-    ${targetLine}<line class="weight-start-line" x1="10" x2="78" y1="${startY}" y2="${startY}"/>
-    <path class="weight-start-arrow" d="M72 ${startY - 5} L78 ${startY} L72 ${startY + 5}"/>
-    <text x="10" y="${startY - 8}">${appText("Start")}: ${formatWeight(weights[0][1])}</text>
-  </svg></div>`;
+  const peak = weights.reduce((max, [, weight]) => Math.max(max, weight), target ?? 0);
+  const step = [5, 10, 20, 25, 50, 100].find((size) => size >= peak / 4);
+  const high = Math.ceil(peak * 1.08 / step) * step;
+  const ticks = Array.from({ length: high / step + 1 }, (_, index) => index * step);
+  const level = (weight) => `--weight-level:${weight / high * 100}%`;
+  const startMarker = `<svg class="weight-start-arrow" viewBox="0 0 22 12" aria-hidden="true"><path d="M1 6h19m-5-4 5 4-5 4"/></svg>`;
+  const chartLabel = escapeHtml(appText("Weight history chart"));
+  chart.innerHTML = `<ul class="weight-chart-key" id="weight-chart-key">
+      <li>${startMarker}<span>${appText("Starting weight")}: <strong>${formatWeight(weights[0][1])}</strong></span></li>
+      ${target === null ? "" : `<li><span class="weight-key-target" aria-hidden="true"></span><span>${appText("Target weight")}: <strong>${formatWeight(target)}</strong></span></li>`}
+    </ul>
+    <p class="weight-chart-note" id="weight-chart-scale">${appText("The scale starts at 0 kg. Exact dates and weights are listed under View weigh-ins.")}</p>
+    <div class="weight-chart-frame">
+      <div class="weight-chart-axis" aria-hidden="true">${ticks.map((tick) =>
+        `<span style="${level(tick)}">${fmt(tick)}</span>`).join("")}</div>
+      <div class="weight-chart-scroll" role="region" aria-label="${chartLabel}" aria-describedby="weight-chart-key weight-chart-scale"${weights.length > 3 ? ' tabindex="0"' : ""}>
+        <div class="weight-chart" style="--weight-count:${weights.length}" aria-hidden="true">
+          <div class="weight-chart-grid">${ticks.map((tick) =>
+            `<span class="${tick ? "weight-grid-line" : "weight-grid-line weight-baseline"}" style="${level(tick)}"></span>`).join("")}</div>
+          ${weights.map(([date, weight], index) => {
+            const day = dateFromKey(date);
+            const reading = formatWeight(weight);
+            const title = escapeHtml(`${dateLabel(day, { dateStyle: "medium" })} · ${reading}`);
+            return `<div class="weight-column" style="${level(weight)}" title="${title}">
+              <div class="weight-bar-track"><span class="weight-bar"></span>${index === 0 ? startMarker : ""}</div>
+              <div class="weight-reading"><span>${dateLabel(day, { month: "short", day: "numeric" })}</span><strong>${reading}</strong></div>
+            </div>`;
+          }).join("")}
+          ${target === null ? "" : `<div class="weight-target-track"><span class="weight-target-line" style="${level(target)}"></span></div>`}
+        </div>
+      </div>
+    </div>`;
 }
 
 function buildChatGPTSummary() {
@@ -1399,13 +1483,30 @@ function buildChatGPTSummary() {
     }
   }
   if (summaryScope === "today-ultra") {
+    const references = driReferences(profile);
     lines.push("", "TODAY ULTRA MACROS",
+      "% DRI compares known amounts with the mean of EU and Nordic adult references, not an official target.",
       "Additional nutrients use saved Open Food Facts or USDA product details. Older, custom, or edited foods may be missing; missing values are unknown, not zero.");
     for (const item of currentUltraTotals()) {
-      lines.push(`${item.label}: ${ultraValue(item)}; ${item.covered} of ${item.count} foods have data.`);
+      const percent = driText(item, references);
+      lines.push(`${item.label}: ${ultraValue(item)}; ${item.covered} of ${item.count} foods have data.${percent ? ` ${percent}` : ""}`);
     }
   }
   return lines.join("\n");
+}
+
+function clearSummaryPreview() {
+  if (!summaryScope) return;
+  summaryScope = summaryUltraSignature = null;
+  summaryValid = false;
+  byId("analytics-copy-fallback").value = "";
+  byId("analytics-copy-status").textContent = "";
+  byId("summary-start").value = byId("summary-end").value = "";
+  byId("summary-result").hidden = byId("summary-dates").hidden = byId("summary-ultra-controls").hidden = true;
+  for (const button of document.querySelectorAll("[data-summary-scope][aria-pressed=true]")) {
+    button.classList.remove("active");
+    button.setAttribute("aria-pressed", "false");
+  }
 }
 
 function refreshChatGPTSummary() {
@@ -1643,6 +1744,7 @@ function renderAdvice() {
 
 function render() {
   applyCountryLanguage();
+  rewards?.render();
   if (unreadableStorageKeys.has(activeStorageKey)) {
     const warning = byId("storage-error");
     warning.hidden = false;
@@ -1761,6 +1863,7 @@ function showModal(modal) {
 
 function closeModal(modal) {
   modal.hidden = true;
+  if (modal === byId("rewards-modal")) byId("rewards-button").focus();
   if (modal === byId("scanner-modal")) stopCamera();
   if (modal === byId("food-modal")) foodSearchGeneration += 1;
 }
@@ -1853,6 +1956,7 @@ function addEntry(product, amount) {
     fat: product.fat * ratio,
   };
   if (entry.ultraNutrients) entry.ultraBasis = ultraProductBasis(entry);
+  if (currentUser) entry.rewardGoal = [];
   state.entries.unshift(entry);
   const saved = saveState();
   render();
@@ -2039,6 +2143,7 @@ function displayFoodSearchResponse(response) {
   status.textContent = appText(response.fallback
     ? `Showing Swedish-listed products found through USDA.${response.incomplete ? " Some listings could not be checked." : ""} Check the package and allergens.`
     : "Showing products listed for Sweden. Check the package and allergens.");
+  if (response.correction) status.textContent = `${appText("Similar spelling")}: ${response.correction}. ${status.textContent}`;
   renderFoodSearchOptions(products);
 }
 
@@ -2086,6 +2191,22 @@ function searchRestaurantMenu() {
   renderFoodSearchOptions(menu.products);
 }
 
+async function searchSwedishProducts(query) {
+  const url = new URL("https://world.openfoodfacts.org/cgi/search.pl");
+  for (const [key, value] of Object.entries({
+    search_terms: query, search_simple: "1", action: "process", json: "1", page_size: "10", fields: OPEN_FOOD_FACTS_FIELDS,
+    tagtype_0: "countries", tag_contains_0: "contains", tag_0: "sweden",
+  })) url.searchParams.set(key, value);
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Open Food Facts returned ${response.status}.`);
+  const data = await response.json();
+  if (!Array.isArray(data.products)) throw new Error("Open Food Facts returned an invalid search response.");
+  return data.products
+    .filter((product) => Array.isArray(product?.countries_tags) && product.countries_tags.includes("en:sweden"))
+    .map((product) => productFromOpenFoodFacts({ product }, String(product.code || "")))
+    .filter(Boolean);
+}
+
 async function searchFoodProducts() {
   if (foodFormMode === "fast-food") return searchRestaurantMenu();
   const form = byId("food-form");
@@ -2114,21 +2235,18 @@ async function searchFoodProducts() {
     let products = [];
     let fallback = false;
     let incomplete = false;
+    let correction = null;
     try {
-      const url = new URL("https://world.openfoodfacts.org/cgi/search.pl");
-      for (const [key, value] of Object.entries({
-        search_terms: query, search_simple: "1", action: "process", json: "1", page_size: "10", fields: OPEN_FOOD_FACTS_FIELDS,
-        tagtype_0: "countries", tag_contains_0: "contains", tag_0: "sweden",
-      })) url.searchParams.set(key, value);
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`Open Food Facts returned ${response.status}.`);
-      const data = await response.json();
+      products = await searchSwedishProducts(query);
       if (generation !== foodSearchGeneration) return;
-      if (!Array.isArray(data.products)) throw new Error("Open Food Facts returned an invalid search response.");
-      products = data.products
-        .filter((product) => Array.isArray(product?.countries_tags) && product.countries_tags.includes("en:sweden"))
-        .map((product) => productFromOpenFoodFacts({ product }, String(product.code || "")))
-        .filter(Boolean);
+      if (!products.length) {
+        const recent = [...foodSearchCache.values()].filter((item) => Date.now() - item.fetchedAt < 120000);
+        correction = window.MacroTrackerFoodSearch.suggest(query, recent.flatMap((item) => item.products));
+        if (correction) {
+          products = await searchSwedishProducts(correction);
+          if (generation !== foodSearchGeneration) return;
+        }
+      }
     } catch (error) {
       if (generation !== foodSearchGeneration) return;
       console.error("Could not search Open Food Facts:", error);
@@ -2139,7 +2257,7 @@ async function searchFoodProducts() {
       status.textContent = appText("Searching USDA and checking Swedish product listings…");
       const url = new URL("https://api.nal.usda.gov/fdc/v1/foods/search");
       url.searchParams.set("api_key", "DEMO_KEY");
-      url.searchParams.set("query", query);
+      url.searchParams.set("query", correction || query);
       url.searchParams.set("dataType", "Branded");
       url.searchParams.set("pageSize", "10");
       const response = await fetch(url);
@@ -2159,7 +2277,7 @@ async function searchFoodProducts() {
       if (failures.length && !products.length) throw new Error("Could not verify Swedish product listings.");
     }
     if (generation !== foodSearchGeneration) return;
-    const searchResponse = { products, fallback, incomplete, fetchedAt: Date.now() };
+    const searchResponse = { products, fallback, incomplete, correction, fetchedAt: Date.now() };
     if (products.length) {
       if (foodSearchCache.size >= 20) foodSearchCache.delete(foodSearchCache.keys().next().value);
       foodSearchCache.set(cacheKey, searchResponse);
@@ -2637,7 +2755,7 @@ async function stopCamera() {
   }
   byId("camera-placeholder").hidden = false;
   byId("camera-frame").classList.remove("is-active");
-  if (stopped && byId("camera-message").textContent === "Camera is shutting down. Please wait.") {
+  if (stopped && byId("camera-message").textContent === appText("Camera is shutting down. Please wait.")) {
     byId("camera-message").textContent = "Your camera is ready when you are.";
   }
   byId("camera-start").disabled = cameraStarting || !stopped;
@@ -2650,7 +2768,7 @@ byId("add-food-button").addEventListener("click", openAddFoodForm);
 if (["theme-choices", "theme-plain", "theme-light", "theme-girly", "goal-glow", "goal-arm", "goal-arm-under", "goal-arm-met", "account-signed-in-actions", "profile-form", "profile-country",
   "food-mode-choices", "food-mode-search", "food-mode-custom", "food-name-fields", "food-custom-details", "food-nutrition-fields",
   "analytics-standard-view", "analytics-ultra-view", "analytics-standard-button", "analytics-ultra-button", "analytics-weight-view", "analytics-weight-button", "ultra-results", "ultra-status", "summary-ultra-controls", "summary-ultra-status",
-  "menu-source", "menu-custom", "food-nutrition-note", "weight-progress-chart", "target-weight",
+  "menu-source", "menu-custom", "food-nutrition-note", "weight-progress-chart", "target-weight", "rewards-button", "rewards-modal",
   "country-summary", "country-suggestions", "change-country", "cancel-country", "goals-summary", "allergy-summary",
   "summary-calories", "summary-protein", "summary-carbs", "summary-fat",
   "change-allergies", "cancel-allergies"].some((id) => !byId(id))) {
@@ -2673,6 +2791,7 @@ if (new URL(window.location.href).searchParams.has("macrotracker-refresh")) {
 
 byId("scan-button").addEventListener("click", () => {
   resetFormError("barcode-error");
+  byId("barcode-input").setCustomValidity("");
   byId("lookup-result").hidden = true;
   byId("camera-message").textContent = cameraStopping
     ? "Camera is shutting down. Please wait."
@@ -2683,6 +2802,7 @@ byId("scan-button").addEventListener("click", () => {
 });
 
 byId("settings-button").addEventListener("click", () => {
+  rewards?.refresh();
   selectSettingsTab("appearance");
   renderAccountPanel();
   renderCountrySettings();
@@ -2829,6 +2949,16 @@ modals.forEach((modal) => {
 
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") modals.forEach((modal) => { if (!modal.hidden) closeModal(modal); });
+  if (event.key !== "Tab") return;
+  const modal = modals.find((item) => !item.hidden);
+  if (!modal) return;
+  const controls = [...modal.querySelectorAll("button:enabled, a[href], input:enabled, select:enabled, textarea:enabled, summary, [tabindex='0']")]
+    .filter((item) => item.getClientRects().length);
+  if (!controls.length) return;
+  if (!controls.includes(document.activeElement) || document.activeElement === (event.shiftKey ? controls[0] : controls.at(-1))) {
+    event.preventDefault();
+    (event.shiftKey ? controls.at(-1) : controls[0]).focus();
+  }
 });
 
 byId("food-form").addEventListener("submit", (event) => {
@@ -2907,6 +3037,7 @@ byId("barcode-form").addEventListener("submit", (event) => {
   if (!event.currentTarget.reportValidity()) return;
   lookupBarcode(barcode);
 });
+byId("barcode-input").addEventListener("input", (event) => event.currentTarget.setCustomValidity(""));
 
 byId("food-mode-search").addEventListener("click", () => setFoodFormMode("search"));
 byId("food-mode-custom").addEventListener("click", () => setFoodFormMode("custom"));
@@ -3137,7 +3268,9 @@ byId("signout-button").addEventListener("click", async () => {
       }
     }
     await window.MacroMateSupabase.signOut();
+    clearSummaryPreview();
     currentUser = null;
+    rewards?.switchUser(null);
     cloudSyncReady = false;
     syncInfo = null;
     cloudPastEntries = [];

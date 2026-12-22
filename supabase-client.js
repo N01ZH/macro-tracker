@@ -123,6 +123,26 @@
     return fetch(`${getBaseUrl()}${path}`, { ...options, headers });
   }
 
+  async function rewardStatus(userId, openDate = null) {
+    let session = await getSession();
+    if (session?.type === "signup" && !session.user) session = await getCurrentUser();
+    if (!userId || session?.user?.id !== userId || session.type === "recovery") {
+      throw new Error("Sign in again to use rewards.");
+    }
+    const result = await responseData(await fetch(`${getBaseUrl()}/rest/v1/rpc/macromate_reward_status`, {
+      method: "POST",
+      headers: { apikey: config.anonKey, Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, p_open: openDate }),
+    }));
+    if (result?.user_id !== userId || !["free", "goat", "ultra_instinkt"].includes(result.role)
+        || !Array.isArray(result.owned) || !Number.isInteger(result.boxes) || result.boxes < 0
+        || !Number.isInteger(result.streak) || result.streak < 0 || result.streak > 6 || !result.zone
+        || (result.boxes > 0 && !/^\d{4}-\d{2}-\d{2}$/.test(result.next_box))) {
+      throw new Error("Unexpected reward status.");
+    }
+    return result;
+  }
+
   async function signUp(username, email, password) {
     const trimmedUsername = String(username || "").trim();
     if (!root.MacroMateUsername.isValidUsername(trimmedUsername)) {
@@ -363,6 +383,7 @@
     signOut,
     getUserData,
     saveUserData,
+    rewardStatus,
     compactStorageEnabled: () => compactStorageEnabled,
   });
 })(window);

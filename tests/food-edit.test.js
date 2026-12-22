@@ -44,6 +44,7 @@ function createApp() {
       MacroTrackerProteinQuality: proteinQuality,
       MacroFoodDataCentral: foodData,
       MacroTrackerRestaurantMenus: restaurantMenus,
+      MacroTrackerFoodSearch: require("../food-search.js"),
     },
     localStorage: { getItem: () => null, setItem() {} },
     document: {
@@ -432,6 +433,56 @@ test("menu items without published nutrition do not prefill zero macros", async 
   app.elements.get("food-search-results").children[0].handlers.click();
   assert.equal(app.form.elements.calories.value, "");
   assert.equal(app.elements.get("food-custom-details").hidden, false);
+});
+
+test("one corrected search keeps Swedish nutrition checks and caches the real product", async () => {
+  const app = createApp();
+  const queries = [];
+  app.form.elements.name.value = "Arla mjölkk";
+  app.context.fetch = async (url) => {
+    const term = url.searchParams.get("search_terms");
+    queries.push(term);
+    const food = { product_name: "Arla mjölk", countries_tags: ["en:sweden"],
+      nutriments: { "energy-kcal_100g": 44, proteins_100g: 3.5, carbohydrates_100g: 4, fat_100g: 1.5 } };
+    return { ok: true, json: async () => ({ products: term === "arla mjölk" ? [
+      food, { ...food, countries_tags: ["en:denmark"] }, { ...food, nutriments: {} },
+    ] : [] }) };
+  };
+  await vm.runInContext("searchFoodProducts()", app.context);
+  await vm.runInContext("searchFoodProducts()", app.context);
+  assert.deepEqual(queries, ["Arla mjölkk", "arla mjölk"]);
+  assert.match(app.elements.get("food-search-status").textContent, /Similar spelling: arla mjölk/);
+  const results = app.elements.get("food-search-results").children;
+  assert.equal(results.length, 1);
+  results[0].handlers.click();
+  assert.equal(app.form.elements.name.value, "Arla mjölk");
+  assert.equal(app.form.elements.calories.value, "44");
+});
+
+test("spelling suggestions stay bounded, ignore numbers, and work on local menus", () => {
+  const { suggest } = require("../food-search.js");
+  assert.equal(suggest("kyckilng", []), "kyckling");
+  assert.equal(suggest("mjolk", []), "mjölk");
+  assert.equal(suggest("flakex", [{ name: "Flakes" }]), "Flakes");
+  assert.equal(suggest("12345678 30g", []), null);
+  assert.equal(suggest("ris", []), null);
+  assert.equal(suggest("testa", [{ name: "testo testu" }]), null);
+  assert.equal(restaurantMenus.searchRestaurant("Burger King", "whoppre").products[0].name, "Whopper");
+  assert.equal(restaurantMenus.searchRestaurant("McDonald's", "bog").products.length, 0);
+});
+
+test("a superseded spelling correction cannot replace results or start USDA", async () => {
+  const app = createApp();
+  app.form.elements.name.value = "kyckilng";
+  let calls = 0;
+  app.context.fetch = async () => {
+    calls++;
+    if (calls === 2) vm.runInContext("resetFoodProductSearch()", app.context);
+    return { ok: true, json: async () => ({ products: [] }) };
+  };
+  await vm.runInContext("searchFoodProducts()", app.context);
+  assert.equal(calls, 2);
+  assert.equal(app.elements.get("food-search-status").textContent, "");
 });
 
 test("empty Open Food Facts results fall back to USDA on the first search and cache successful results", async () => {

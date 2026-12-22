@@ -48,6 +48,51 @@ function localDateKey(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
+test("weight chart separates equal start and target labels on a zero-based scale", () => {
+  const { context, elements } = createAnalyticsApp();
+  context.window.MacroTrackerLocalization = require("../localization.js");
+  vm.runInContext(`state.date = "2026-12-21";
+    state.profile = { country: "Sweden", weightKg: 80.5, targetWeightKg: 80.5, weightHistory: { "2026-12-19": 80.5 } };
+    renderWeightProgress();`, context);
+
+  const chart = elements.get("weight-progress-chart").innerHTML;
+  assert.match(chart, /Startvikt: <strong>80,5 kg<\/strong>/);
+  assert.match(chart, /Målvikt: <strong>80,5 kg<\/strong>/);
+  assert.match(chart, /Skalan börjar vid 0 kg/);
+  assert.match(chart, /weight-baseline" style="--weight-level:0%"/);
+  const [, bar] = chart.match(/weight-column" style="--weight-level:([^"]+)"/);
+  assert.ok(parseFloat(bar) > 0 && parseFloat(bar) < 100);
+  assert.ok(chart.includes(`weight-target-line" style="--weight-level:${bar}"`));
+  assert.match(chart, /weight-bar-track"><span class="weight-bar"><\/span><svg class="weight-start-arrow"/);
+  assert.doesNotMatch(chart, /tabindex=/);
+  assert.match(elements.get("weight-history-list").innerHTML, /80,5 kg/);
+});
+
+test("weight chart keeps all dates and provides a keyboard scroll region for long histories without a target", () => {
+  const { context, elements } = createAnalyticsApp();
+  vm.runInContext(`state.date = "2026-12-21";
+    state.profile = { weightKg: 87, weightHistory: Object.fromEntries(
+      Array.from({ length: 20 }, (_, i) => [\`2026-12-\${String(20-i).padStart(2, "0")}\`, 87 + i / 10])) };
+    renderWeightProgress();`, context);
+
+  const chart = elements.get("weight-progress-chart").innerHTML;
+  assert.match(chart, /role="region" aria-label="Weight history chart"[^>]*tabindex="0"/);
+  assert.doesNotMatch(chart, /weight-target-line/);
+  assert.equal([...chart.matchAll(/class="weight-column"/g)].length, 20);
+  assert.match(chart, /Starting weight: <strong>88.9 kg<\/strong>/);
+  const history = elements.get("weight-history-list").innerHTML;
+  assert.ok(history.startsWith("<li>Dec 20, 2026 · 87 kg</li>"));
+  assert.ok(history.endsWith("<li>Dec 1, 2026 · 88.9 kg</li>"));
+});
+
+test("a current weight without a dated weigh-in leaves the chart empty", () => {
+  const { context, elements } = createAnalyticsApp();
+  vm.runInContext('state.profile = { weightKg: 80, targetWeightKg: 75 }; renderWeightProgress();', context);
+  assert.equal(elements.get("weight-progress-chart").textContent, "Log your first weigh-in to start the chart.");
+  assert.equal(elements.get("weight-history-details").hidden, true);
+  assert.match(elements.get("weight-progress-summary").innerHTML, /Current weight<\/span><strong>80 kg/);
+});
+
 test("analytics compares average logged-day intake with goals and flags estimated protein quality", () => {
   const app = createAnalyticsApp();
   const today = new Date();
@@ -300,6 +345,21 @@ test("Ultra nutrient details list only foods with known positive amounts and esc
   assert.match(b12, /&lt;B12 food&gt;/);
   assert.doesNotMatch(b12, /Zero food|Unknown food|<B12 food>/);
   assert.match(b12, /2 of 3 foods have data/);
+  assert.match(b12, /62 % DRI/);
+});
+
+test("DRI uses one mean reference, preserves unknown and zero, and follows age and sex", () => {
+  const { context } = createAnalyticsApp();
+  const result = vm.runInContext(`state.profile = { age: 25, sex: "female" };
+    const woman = driReferences(state.profile);
+    const older = driReferences({ age: 75, sex: "male" });
+    const percent = (key, total, covered = 1, ref = woman) => driText({ key, total, covered }, ref);
+    [percent("vitamin-d", 7.5), percent("vitamin-d", 7.5, 1, older),
+     percent("iron", 14.5), percent("iron", 11.5, 1, older), percent("vitamin-c", 175),
+     percent("vitamin-c", 0), percent("vitamin-c", 0, 0), percent("vitamin-c", 0.1),
+     percent("caffeine", 5), percent("iron", 10, 1, driReferences({ age: 16 }))]`, context);
+  assert.deepEqual(Array.from(result), ["100 % DRI", "60 % DRI", "100 % DRI", "100 % DRI",
+    "200 % DRI", "0 % DRI", "", "<1 % DRI", "", ""]);
 });
 
 test("Today Ultra macros shares only today's foods and their saved details", () => {
@@ -307,7 +367,7 @@ test("Today Ultra macros shares only today's foods and their saved details", () 
   vm.runInContext(`summaryScope = "today-ultra";
     localPastEntries = [{ id: "old", date: "2020-01-02", name: "Old food" }];
     state.entries = [{ id: "today", date: state.date, name: "Today's food", amount: 50,
-      calories: 100, protein: 10, carbs: 20, fat: 1, ultraNutrients: { fiber: 4, caffeine: 0.032, sugars: 12 } }];
+      calories: 100, protein: 10, carbs: 20, fat: 1, ultraNutrients: { fiber: 4, caffeine: 0.032, sugars: 12, "vitamin-d": 0.000015 } }];
     state.entries[0].ultraBasis = ultraProductBasis(state.entries[0]);
     refreshChatGPTSummary();`, app.context);
   const summary = app.elements.get("analytics-copy-fallback").value;
@@ -318,6 +378,7 @@ test("Today Ultra macros shares only today's foods and their saved details", () 
   assert.match(summary, /Caffeine: 16 mg; 1 of 1 foods have data/);
   assert.match(summary, /Sugars: 6 g; 1 of 1 foods have data/);
   assert.match(summary, /Vitamin C: Not available; 0 of 1 foods have data/);
+  assert.match(summary, /Vitamin D: 7.5 µg; 1 of 1 foods have data. 100 % DRI/);
 });
 
 test("compact food snapshots preserve Ultra totals and the ChatGPT summary", () => {

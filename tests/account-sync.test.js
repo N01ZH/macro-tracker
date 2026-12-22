@@ -68,6 +68,25 @@ function createAccountApp({ cache, info, guest, legacy, previousGuest, previousC
   return { context, date, writes, stored, elements };
 }
 
+test("offline account entries keep their own goals across midnight without promoting imported guest meals", () => {
+  const app = createAccountApp({ session: { user: { id: "user-1" } } });
+  const entries = vm.runInContext(`
+    state.entries = [{ id: "guest", date: state.date, calories: 500 }];
+    state.profile = { weightKg: 90, targetWeightKg: 80 };
+    addEntry({name: "Food", protein: 12, calories: 200, fat: 10, carbs: 10}, 100);
+    state.goals.protein = 160;
+    saveState();
+    state.date = "2001-01-01";
+    state.entries.forEach(entry => entry.date = state.date);
+    rolloverDate();
+    state.goals.protein = 180;
+    saveState();
+    JSON.parse(serializedState()).entries;
+  `, app.context);
+  assert.equal(entries.find((entry) => entry.id === "guest").rewardGoal, undefined);
+  assert.deepEqual(Array.from(entries.find((entry) => entry.id !== "guest").rewardGoal).slice(0, 3), [2000, 160, "lose"]);
+});
+
 test("migrates a previous guest cache without changing its original backup", () => {
   const date = new Date().toISOString().slice(0, 10);
   const food = { date, barcode: "1234567890123", amount: 100, name: "Example food",
@@ -365,6 +384,9 @@ for (const hasGuest of [false, true]) {
     const button = app.context.document.getElementById("signout-button");
     button.addEventListener = (name, handler) => { button[name] = handler; };
     app.context.window.MacroMateSupabase.signOut = async () => {};
+    app.context.document.querySelectorAll = () => [];
+    vm.runInContext(`summaryScope = "week"; summaryValid = true;
+      byId("analytics-copy-fallback").value = "Private account food history";`, app.context);
     vm.runInContext("resetGoalsForm = () => {}; showToast = () => {};", app.context);
     const source = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
     const start = source.indexOf('byId("signout-button").addEventListener');
@@ -372,6 +394,9 @@ for (const hasGuest of [false, true]) {
     vm.runInContext(source.slice(start, end), app.context);
 
     await button.click();
+    assert.equal(app.elements.get("analytics-copy-fallback").value, "");
+    assert.equal(app.elements.get("summary-result").hidden, true);
+    assert.equal(vm.runInContext("summaryValid", app.context), false);
     assert.equal(vm.runInContext("activeStorageKey", app.context), "macromate.v2.guest");
     assert.deepEqual(Array.from(vm.runInContext("state.entries.map((entry) => entry.id)", app.context)), hasGuest ? ["guest"] : []);
     assert.deepEqual(JSON.parse(app.stored.get("macromate.v1")), legacy);

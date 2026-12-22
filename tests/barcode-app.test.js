@@ -75,6 +75,27 @@ function createApp({ videoWidth = 0, videoHeight = 0, capabilities = null, focus
   };
 }
 
+test("editing an invalid barcode releases native form validation before the next submit", () => {
+  const { context } = createApp();
+  const input = context.document.getElementById("barcode-input");
+  const form = context.document.getElementById("barcode-form");
+  input.addEventListener = form.addEventListener = function (event, handler) { this[event] = handler; };
+  input.setCustomValidity = (message) => { input.error = message; };
+  form.reportValidity = () => !input.error;
+  const source = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
+  vm.runInContext(source.slice(source.indexOf('byId("barcode-form").addEventListener'),
+    source.indexOf('byId("food-mode-search").addEventListener')), context);
+  input.value = "4006381333932";
+  form.submit({ preventDefault() {}, currentTarget: form });
+  assert.ok(input.error);
+  assert.equal(context.lookup, undefined);
+  input.value = "4006381333931";
+  input.input({ currentTarget: input });
+  assert.ok(form.reportValidity());
+  form.submit({ preventDefault() {}, currentTarget: form });
+  assert.equal(context.lookup[0], input.value);
+});
+
 test("scanner expands UPC-E using html5-qrcode result metadata", async () => {
   const app = createApp();
   await vm.runInContext("startCamera()", app.context);

@@ -7,17 +7,21 @@
     <meta name="description" content="Track daily food, macros, and nutrition goals with MacroTracker.">
     <title>MacroTracker — Daily nutrition</title>
     <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="styles.css?v=20261221-52">
-    <script src="supabase-config.js?v=20261221-52" defer></script>
-    <script src="username-utils.js?v=20261221-52" defer></script>
-    <script src="supabase-client.js?v=20261221-52" defer></script>
-    <script src="goal-targets.js?v=20261221-52" defer></script>
-    <script src="protein-quality.js?v=20261221-52" defer></script>
-    <script src="food-data-central.js?v=20261221-52" defer></script>
-    <script src="localization.js?v=20261221-52" defer></script>
-    <script src="restaurant-menus.js?v=20261221-52" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261221-52" defer></script>
-    <script src="app.js?v=20261221-52" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261222-55">
+    <link rel="stylesheet" href="reward-themes.css?v=20261222-55">
+    <script src="supabase-config.js?v=20261222-55" defer></script>
+    <script src="username-utils.js?v=20261222-55" defer></script>
+    <script src="supabase-client.js?v=20261222-55" defer></script>
+    <script src="goal-targets.js?v=20261222-55" defer></script>
+    <script src="protein-quality.js?v=20261222-55" defer></script>
+    <script src="food-data-central.js?v=20261222-55" defer></script>
+    <script src="localization.js?v=20261222-55" defer></script>
+    <script src="food-search.js?v=20261222-55" defer></script>
+    <script src="restaurant-menus.js?v=20261222-55" defer></script>
+    <script src="theme-catalog.js?v=20261222-55" defer></script>
+    <script src="rewards.js?v=20261222-55" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261222-55" defer></script>
+    <script src="app.js?v=20261222-55" defer></script>
   </head>
   <body>
     <div class="black-pattern theme-art" aria-hidden="true">
@@ -240,6 +244,12 @@
         </svg>
         <div class="topbar-right">
           <span class="today-label" id="today-label"></span>
+          <button class="icon-button rewards-button" id="rewards-button" type="button" aria-label="Theme boxes" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 9h18v4H3zM5 13v8h14v-8M12 9v12M12 9C4 9 4 3 7.5 3S12 9 12 9Zm0 0c8 0 8-6 4.5-6S12 9 12 9Z"/>
+            </svg>
+            <span id="reward-count" hidden></span>
+          </button>
           <span class="settings-wrap">
             <svg class="header-dragon-tail" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
               <path d="M2 23C7 8 19 4 32 5c15 0 27 11 27 26 0 14-10 26-24 28-12 2-23-4-28-14M4 30c7-10 16-16 28-16 10 0 18 7 18 17 0 9-7 17-17 19-7 1-13-2-17-7"/>
@@ -251,6 +261,10 @@
           </span>
         </div>
       </header>
+      <div id="theme-preview" hidden>
+        <span id="preview-title"></span>
+        <button type="button" class="button button-secondary" id="end-preview">End preview</button>
+      </div>
 
       <main>
         <p id="storage-error" class="form-error storage-error" role="alert" hidden></p>
@@ -507,6 +521,7 @@
               <p>Explore today's vitamins, minerals, and other nutrients using saved food details.</p>
             </div>
             <p class="analytics-note" id="ultra-status" role="status" aria-live="polite">Information may be incomplete. Custom products and foods without barcodes may not have details.</p>
+            <p class="analytics-note">% DRI compares known amounts with the average of EU and Nordic adult references, not an official target. Missing data is excluded.</p>
             <div class="analytics-summary" id="ultra-results"></div>
           </section>
           <section id="analytics-weight-view" hidden>
@@ -562,7 +577,7 @@
           </div>
         </section>
 
-        <section class="log-section" role="tabpanel" aria-labelledby="main-tab-today" data-main-panel="today">
+        <section class="log-section card" role="tabpanel" aria-labelledby="main-tab-today" data-main-panel="today">
           <div class="section-heading">
             <div>
               <p class="eyebrow">YOUR FOOD</p>
@@ -573,7 +588,7 @@
               <button class="button button-primary" id="add-food-button" type="button"><span class="plus">+</span><span>Add food</span></button>
             </div>
           </div>
-          <div class="food-list card" id="food-list" aria-live="polite"></div>
+          <div class="food-list" id="food-list" aria-live="polite"></div>
         </section>
       </main>
       <footer>
@@ -686,6 +701,26 @@
       </section>
     </div>
 
+    <div class="modal-backdrop" id="rewards-modal" hidden>
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="rewards-title">
+        <div class="modal-header">
+          <h2 id="rewards-title">Theme boxes</h2>
+          <button class="icon-button close-button" type="button" data-close aria-label="Close dialog">×</button>
+        </div>
+        <p class="form-note">Earn a box after seven consecutive completed days. Reach your protein goal and stay within your calorie range each day.</p>
+        <p class="form-note">Lose weight: 90–100%. Gain weight: 100–110%. Maintain or no target: 90–110%. Days close at midnight.</p>
+        <strong id="reward-streak"></strong>
+        <progress id="reward-progress" value="0" max="7" aria-label="Completed days"></progress>
+        <p id="reward-today" class="form-note"></p>
+        <p id="reward-message" role="status"></p>
+        <button id="reward-retry" class="button button-secondary" type="button" hidden>Try again</button>
+        <button id="open-box" class="button button-primary button-wide" type="button" disabled>Open box</button>
+        <p id="reward-prize" role="status"></p>
+        <button id="wear-prize" class="button button-secondary button-wide" type="button" hidden>Use theme</button>
+        <p class="form-note">Only unowned themes are drawn. The odds adjust when a category is complete.</p>
+        <p id="reward-odds"></p>
+      </section>
+    </div>
     <div class="modal-backdrop" id="settings-modal" hidden>
       <section class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
         <div class="modal-header">
@@ -703,6 +738,8 @@
             <label class="theme-choice"><input id="theme-light" type="radio" name="theme" value="light"><span>Black &amp; orange</span></label>
             <label class="theme-choice"><input id="theme-girly" type="radio" name="theme" value="girly"><span>Girly Pop</span></label>
           </fieldset>
+          <p id="collection-note" class="form-note"></p>
+          <div id="reward-collection"></div>
         </div>
         <div class="settings-panel" id="settings-panel-account" role="tabpanel" aria-labelledby="settings-tab-account" data-settings-panel="account" hidden>
           <p class="form-note account-note">Create an account to sync your food log and goals across devices. You can keep using MacroTracker without signing in.</p>
@@ -760,6 +797,7 @@
             <div class="signed-in-card">
               <strong>Signed in</strong>
               <span id="account-username"></span>
+              <strong id="account-role"></strong>
               <span class="sync-status" id="sync-status">Your data syncs to your account.</span>
             </div>
           </div>

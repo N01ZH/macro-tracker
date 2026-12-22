@@ -40,6 +40,22 @@ function createClient(fetcher, { stored = new Map(), hash = "", search = "" } = 
   return { client: sandbox.window.MacroMateSupabase, requests, stored, navigations };
 }
 
+test("box requests are account-bound and send only the time zone and box date", async () => {
+  const { client, requests, stored } = createClient(async () => Response.json({
+    user_id: "user-1", role: "free", zone: "UTC", boxes: 0, owned: ["c01"], streak: 0,
+  }));
+  stored.set("macromate.supabase.session", JSON.stringify({
+    user: { id: "user-1" }, access_token: "access", expires_at: Date.now() / 1000 + 3600,
+  }));
+  await assert.rejects(client.rewardStatus("another"), /Sign in/);
+  const result = await client.rewardStatus("user-1", "2026-12-04");
+  assert.equal(requests.length, 1);
+  assert.equal(result.owned[0], "c01");
+  assert.deepEqual(JSON.parse(requests[0][1].body), {
+    p_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, p_open: "2026-12-04",
+  });
+});
+
 test("username sign-in calls only the server-side username endpoint", async () => {
   const { client, requests, stored } = createClient(async () => new Response(JSON.stringify({
     access_token: "access",
