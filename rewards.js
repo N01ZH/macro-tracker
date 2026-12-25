@@ -17,11 +17,11 @@
     return pools.map((rarity) => [categories[rarity], 100 * weights[rarity] / total]);
   }
 
-  function init({ byId, appText, showModal, closeModal, showToast, onRoleChange = () => {} }) {
+  function init({ byId, appText, showModal, closeModal, showToast, onRoleChange = () => {}, onPrize = () => {} }) {
     const themes = [...root.MacroTrackerThemes, ...originals];
     const oldPreference = localStorage.getItem("macromate.theme");
     const originalGuest = ["light", "plain", "girly", "dark", "gray"].includes(oldPreference);
-    let userId, status, request, message, preview, refreshPending, calendar;
+    let userId, status, request, message, preview, refreshPending, calendar, trialEnd, trialTimer;
     const modal = byId("rewards-modal");
     const collection = byId("reward-collection");
     const find = (id) => themes.find((item) => item.id === id);
@@ -38,6 +38,7 @@
       try {
         localStorage.setItem(cacheKey("owned-themes"), JSON.stringify(Array.isArray(data.owned) ? data.owned : []));
         localStorage.setItem(cacheKey("role"), JSON.stringify(data.role));
+        localStorage.setItem(cacheKey("trial-end"), JSON.stringify(trialEnd));
       } catch (error) {
         console.error("Could not cache account rewards for this device:", error);
       }
@@ -52,6 +53,14 @@
       const value = status?.role ?? readCache("role");
       return Object.hasOwn(roles, value) ? value : "free";
     };
+    const PAID = ["goat", "ultra_instinkt"];
+    const trialEndsAt = () => {
+      if (!userId) return null;
+      const value = trialEnd ?? readCache("trial-end");
+      return Number.isFinite(value) ? value : null;
+    };
+    const trialActive = () => trialEndsAt() > Date.now();
+    const plus = () => Boolean(userId) && (PAID.includes(role()) || trialActive());
     const unlocked = (id) => id === "starter" || owned().includes(id);
     const mayTest = () => status?.role === "ultra_instinkt";
     const mayPreview = () => status?.role === "goat" || mayTest();
@@ -141,10 +150,15 @@
       }
       byId("theme-preview").hidden = !preview;
       byId("preview-title").textContent = preview ? `${appText(mayTest() ? "Dev test" : "Preview")} · ${find(preview).name}` : "";
-      byId("account-role").textContent = status ? roles[status.role] : appText(userId ? "Role unavailable" : "Guest");
+      byId("account-role").textContent = status
+        ? `${roles[status.role]}${!PAID.includes(status.role) && trialActive() ? ` · ${appText("Plus test period")}` : ""}`
+        : appText(userId ? "Role unavailable" : "Guest");
       const currentRole = role();
-      if (currentRole !== reportedRole) {
-        reportedRole = currentRole;
+      const access = `${currentRole}|${plus()}`;
+      clearTimeout(trialTimer);
+      if (trialActive()) trialTimer = setTimeout(render, Math.min(trialEndsAt() - Date.now() + 500, 2 ** 31 - 1));
+      if (access !== reportedRole) {
+        reportedRole = access;
         onRoleChange(currentRole);
       }
       byId("reward-count").textContent = status?.boxes || "";
@@ -189,6 +203,8 @@
         if (openDate) await new Promise((resolve) => setTimeout(resolve, 1600));
         if (request !== active) return;
         status = data;
+        const serverOffset = Date.now() - (Date.parse(data.server_now) || Date.now());
+        trialEnd = data.trial_ends_at ? Date.parse(data.trial_ends_at) + serverOffset : null;
         writeCache(data);
         setCalendar(data.zone);
         try {
@@ -203,6 +219,7 @@
           if (!theme) throw new Error("Unknown theme. Reload MacroTracker.");
           byId("reward-prize").textContent = `${appText("Unlocked")}: ${theme.name} · ${categories[theme.rarity]}`;
           revealBox(theme);
+          onPrize();
           byId("wear-prize").hidden = false;
           byId("wear-prize").onclick = () => {
             select(theme.id);
@@ -269,7 +286,7 @@
       userId = id;
       setCalendar(id && localStorage.getItem(`macromate.zone.${id}`));
       refreshPending = false;
-      status = request = preview = null;
+      status = request = preview = trialEnd = null;
       message = "";
       clearPrize();
       restore();
@@ -289,7 +306,7 @@
     });
     byId("reward-retry").addEventListener("click", () => refresh());
     byId("end-preview").addEventListener("click", stopPreview);
-    return { switchUser, select, render, refresh, role, day: () => calendar?.format(new Date()) };
+    return { switchUser, select, render, refresh, role, plus, trialActive, trialEndsAt, day: () => calendar?.format(new Date()) };
   }
 
   root.MacroTrackerRewards = Object.freeze({ init, availableOdds });

@@ -21,22 +21,24 @@
         } catch (error) {}
       })();
     </script>
-    <link rel="stylesheet" href="styles.css?v=20261222-60">
-    <link rel="stylesheet" href="reward-themes.css?v=20261222-60">
-    <script src="supabase-config.js?v=20261222-60" defer></script>
-    <script src="username-utils.js?v=20261222-60" defer></script>
-    <script src="supabase-client.js?v=20261222-60" defer></script>
-    <script src="goal-targets.js?v=20261222-60" defer></script>
-    <script src="protein-quality.js?v=20261222-60" defer></script>
-    <script src="food-data-central.js?v=20261222-60" defer></script>
-    <script src="localization.js?v=20261222-60" defer></script>
-    <script src="food-search.js?v=20261222-60" defer></script>
-    <script src="restaurant-menus.js?v=20261222-60" defer></script>
-    <script src="meal-tools.js?v=20261222-60" defer></script>
-    <script src="theme-catalog.js?v=20261222-60" defer></script>
-    <script src="rewards.js?v=20261222-60" defer></script>
-    <script src="third_party/html5-qrcode.min.js?v=20261222-60" defer></script>
-    <script src="app.js?v=20261222-60" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261225-69">
+    <link rel="stylesheet" href="reward-themes.css?v=20261225-69">
+    <script src="supabase-config.js?v=20261225-69" defer></script>
+    <script src="username-utils.js?v=20261225-69" defer></script>
+    <script src="supabase-client.js?v=20261225-69" defer></script>
+    <script src="goal-targets.js?v=20261225-69" defer></script>
+    <script src="protein-quality.js?v=20261225-69" defer></script>
+    <script src="food-data-central.js?v=20261225-69" defer></script>
+    <script src="localization.js?v=20261225-69" defer></script>
+    <script src="food-search.js?v=20261225-69" defer></script>
+    <script src="restaurant-menus.js?v=20261225-69" defer></script>
+    <script src="meal-tools.js?v=20261225-69" defer></script>
+    <script src="food-rating.js?v=20261225-69" defer></script>
+    <script src="theme-catalog.js?v=20261225-69" defer></script>
+    <script src="rewards.js?v=20261225-69" defer></script>
+    <script src="achievements.js?v=20261225-69" defer></script>
+    <script src="third_party/html5-qrcode.min.js?v=20261225-69" defer></script>
+    <script src="app.js?v=20261225-69" defer></script>
   </head>
   <body>
     <div class="black-pattern theme-art" aria-hidden="true">
@@ -306,9 +308,9 @@
 
         <div class="main-tabs" role="tablist" aria-label="Main views">
           <button class="main-tab active" id="main-tab-today" type="button" role="tab" aria-selected="true" aria-controls="today-panel" data-main-tab="today">Today</button>
-          <button class="main-tab" id="main-tab-meals" type="button" role="tab" aria-selected="false" aria-controls="meals-panel" data-main-tab="meals" tabindex="-1"><span class="tab-lock" id="meals-tab-lock" aria-hidden="true" hidden>🔒</span>Meals</button>
           <button class="main-tab" id="main-tab-analytics" type="button" role="tab" aria-selected="false" aria-controls="analytics-panel" data-main-tab="analytics" tabindex="-1">Analytics</button>
           <button class="main-tab" id="main-tab-goals" type="button" role="tab" aria-selected="false" aria-controls="goals-panel" data-main-tab="goals" tabindex="-1">Goals</button>
+          <button class="main-tab" id="main-tab-meals" type="button" role="tab" aria-selected="false" aria-controls="meals-panel" data-main-tab="meals" tabindex="-1"><span class="tab-lock" id="meals-tab-lock" aria-hidden="true" hidden>🔒</span>Meals</button>
           <button class="main-tab" id="main-tab-chatgpt" type="button" role="tab" aria-selected="false" aria-controls="chatgpt-panel" data-main-tab="chatgpt" tabindex="-1"><span class="tab-lock" id="chatgpt-tab-lock" aria-hidden="true" hidden>🔒</span>ChatGPT</button>
         </div>
 
@@ -336,6 +338,7 @@
             </div>
             <p class="remaining-line"><strong id="calories-remaining">2,000</strong> kcal left for today</p>
             <p class="pace-note" id="calories-pace"></p>
+            <button class="today-food-rating" id="today-food-rating" type="button" hidden></button>
           </article>
 
           <article class="card macros-card">
@@ -398,7 +401,7 @@
                   <select name="food" id="recipe-food" class="app-select" required></select>
                 </label>
                 <div class="meal-form-row">
-                  <label><span id="recipe-amount-label">Amount (g)</span><input name="amount" type="number" min="0.1" max="5000" step="any" value="100" required></label>
+                  <label><span id="recipe-amount-label">Amount (g)</span><input name="amount" type="text" inputmode="decimal" data-decimal min="0.1" max="5000" step="any" value="100" required></label>
                   <button class="button button-secondary" type="submit">Add ingredient</button>
                 </div>
               </form>
@@ -406,6 +409,8 @@
               <form id="recipe-form" class="meal-form">
                 <label>Recipe name<input name="name" maxlength="100" required></label>
                 <label>Servings the recipe makes<input name="servings" type="number" min="1" max="100" value="2" required></label>
+                <label>Number of meal boxes (optional)<input name="boxes" type="number" min="0" max="50" step="1" aria-describedby="recipe-boxes-note"></label>
+                <p class="form-note" id="recipe-boxes-note">Leave blank to only save the recipe. Enter 0 to log all servings today.</p>
                 <button class="button button-primary" type="submit">Save recipe</button>
               </form>
               <div id="meal-recipes" class="meal-item-list" aria-live="polite"></div>
@@ -425,10 +430,10 @@
                   </label>
                 </div>
                 <div class="form-grid four">
-                  <label>Calories<input name="calories" type="number" min="0" max="1000" step="any" required></label>
-                  <label>Protein (g)<input name="protein" type="number" min="0" max="100" step="any" required></label>
-                  <label>Carbs (g)<input name="carbs" type="number" min="0" max="100" step="any" required></label>
-                  <label>Fat (g)<input name="fat" type="number" min="0" max="100" step="any" required></label>
+                  <label>Calories<input name="calories" type="text" inputmode="decimal" data-decimal min="0" max="1000" step="any" required></label>
+                  <label>Protein (g)<input name="protein" type="text" inputmode="decimal" data-decimal min="0" max="100" step="any" required></label>
+                  <label>Carbs (g)<input name="carbs" type="text" inputmode="decimal" data-decimal min="0" max="100" step="any" required></label>
+                  <label>Fat (g)<input name="fat" type="text" inputmode="decimal" data-decimal min="0" max="100" step="any" required></label>
                 </div>
                 <button class="button button-secondary" type="submit">Save my product</button>
               </form>
@@ -449,8 +454,8 @@
             <strong id="target-weight"></strong>
             <button class="button button-secondary button-wide" id="change-weight" type="button">Change weights</button>
             <form id="weight-form" hidden>
-              <label>Current weight (kg)<input name="weightKg" type="number" min="30" max="350" step="0.1" required></label>
-              <label>Target weight (kg)<input name="targetWeightKg" type="number" min="30" max="350" step="0.1" required></label>
+              <label>Current weight (kg)<input name="weightKg" type="text" inputmode="decimal" data-decimal min="30" max="350" step="0.1" required></label>
+              <label>Target weight (kg)<input name="targetWeightKg" type="text" inputmode="decimal" data-decimal min="30" max="350" step="0.1" required></label>
               <p class="form-note">One weigh-in per day. Saving recalculates your estimated goals from the new weight and replaces manual targets.</p>
               <p class="form-error" id="weight-error" role="alert"></p>
               <div class="account-actions">
@@ -479,10 +484,10 @@
                   <small>Sex selection is used only for the calorie estimate; the midpoint option uses an average value. It does not change the app's appearance.</small>
                 </label>
               </div>
-              <label>Height (cm)<input name="heightCm" type="number" min="100" max="250" step="0.5" required></label>
+              <label>Height (cm)<input name="heightCm" type="text" inputmode="decimal" data-decimal min="100" max="250" step="0.5" required></label>
               <div class="form-grid">
-                <label>Current weight (kg)<input name="weightKg" type="number" min="30" max="350" step="0.1" required></label>
-                <label>Target weight (kg)<input name="targetWeightKg" type="number" min="30" max="350" step="0.1" placeholder="80" required></label>
+                <label>Current weight (kg)<input name="weightKg" type="text" inputmode="decimal" data-decimal min="30" max="350" step="0.1" required></label>
+                <label>Target weight (kg)<input name="targetWeightKg" type="text" inputmode="decimal" data-decimal min="30" max="350" step="0.1" placeholder="80" required></label>
               </div>
               <label>How often do you train?
                 <select name="activityLevel" required>
@@ -519,11 +524,11 @@
               <div><span>Fat</span><strong id="summary-fat"></strong><small>g</small></div>
             </div>
             <fieldset id="goals-fields" disabled hidden>
-              <label>Calories (kcal)<input name="calories" type="number" min="500" max="10000" step="50" required></label>
+              <label>Calories (kcal)<input name="calories" type="text" inputmode="decimal" data-decimal min="500" max="10000" step="50" required></label>
               <div class="form-grid three">
-                <label>Protein (g)<input name="protein" type="number" min="1" max="1000" step="1" required></label>
-                <label>Carbs (g)<input name="carbs" type="number" min="1" max="1000" step="1" required></label>
-                <label>Fat (g)<input name="fat" type="number" min="1" max="1000" step="1" required></label>
+                <label>Protein (g)<input name="protein" type="text" inputmode="decimal" data-decimal min="1" max="1000" step="1" required></label>
+                <label>Carbs (g)<input name="carbs" type="text" inputmode="decimal" data-decimal min="1" max="1000" step="1" required></label>
+                <label>Fat (g)<input name="fat" type="text" inputmode="decimal" data-decimal min="1" max="1000" step="1" required></label>
               </div>
             </fieldset>
             <button class="button button-secondary button-wide" id="change-goals" type="button">Change daily goals</button>
@@ -554,8 +559,9 @@
         <section id="analytics-panel" class="analytics-panel" role="tabpanel" aria-labelledby="main-tab-analytics" data-main-panel="analytics" hidden>
           <div class="range-tabs analytics-view-tabs" role="group" aria-label="Analytics view">
             <button class="range-tab active" id="analytics-standard-button" type="button" aria-pressed="true">Nutrition analytics</button>
-            <button class="range-tab" id="analytics-ultra-button" type="button" aria-pressed="false">Ultra macro</button>
             <button class="range-tab" id="analytics-weight-button" type="button" aria-pressed="false">Weight goals</button>
+            <button class="range-tab" id="analytics-rating-button" type="button" aria-pressed="false">Food rating</button>
+            <button class="range-tab" id="analytics-ultra-button" type="button" data-plus aria-pressed="false">Ultra macro</button>
           </div>
           <div id="analytics-standard-view">
           <div class="tab-intro">
@@ -566,7 +572,7 @@
             <div class="range-tabs" role="tablist" aria-label="Analytics time range">
               <button class="range-tab active" type="button" role="tab" aria-selected="true" data-analytics-range="week">Week</button>
               <button class="range-tab" type="button" role="tab" aria-selected="false" data-analytics-range="month">Month</button>
-              <button class="range-tab" type="button" role="tab" aria-selected="false" data-analytics-range="lifetime">Lifetime</button>
+              <button class="range-tab" type="button" role="tab" aria-selected="false" data-analytics-range="lifetime" data-plus>Lifetime</button>
             </div>
             <div class="metric-select-label"><span id="analytics-metric-label">Show</span>
               <details class="metric-menu" id="analytics-metric">
@@ -628,6 +634,34 @@
             <p class="analytics-note">Calorie comparison uses your current daily goal and the last 30 completed days with food logged. Today and unlogged days are excluded.</p>
             <div class="analytics-summary" id="weight-calorie-summary"></div>
           </section>
+          <section id="analytics-rating-view" hidden>
+            <div class="tab-intro">
+              <p class="eyebrow">YOUR FOOD</p>
+              <h2>Food rating</h2>
+            </div>
+            <div class="range-tabs" role="tablist" aria-label="Food rating period">
+              <button class="range-tab active" type="button" role="tab" aria-selected="true" data-food-rating-range="week">Week</button>
+              <button class="range-tab" type="button" role="tab" aria-selected="false" data-food-rating-range="month" data-plus>Month</button>
+              <button class="range-tab" type="button" role="tab" aria-selected="false" data-food-rating-range="lifetime" data-plus>Lifetime</button>
+            </div>
+            <div class="card food-rating-card" id="food-rating-result" aria-live="polite"></div>
+            <div class="analytics-summary" id="food-rating-factors"></div>
+            <div class="analytics-summary" id="food-rating-coverage"></div>
+            <details class="card food-rating-method">
+              <summary>How the rating works</summary>
+              <ul id="food-rating-notes"></ul>
+              <p>Rates logged foods with known fiber, saturated fat and salt from A (best) to E. It describes those foods only, not you or your whole diet.</p>
+              <p>Week: last 7 days including today. Month: last 30 days including today. Lifetime: from your first logged food. Today may still be incomplete.</p>
+              <ul>
+                <li>Fiber per 1,000 kcal: 4 points from 12.5 g, 3 from 10 g, 2 from 7.5 g, 1 from 5 g.</li>
+                <li>Saturated fat as a share of calories: 4 points up to 10%, 3 up to 12%, 2 up to 14%, 1 up to 16%.</li>
+                <li>Salt per 1,000 kcal: 4 points up to 2.5 g, 3 up to 3 g, 2 up to 4 g, 1 up to 5 g. Sodium is converted to salt (× 2.5) only when salt is missing.</li>
+                <li>Out of 12 points: A 11–12, B 8–10, C 5–7, D 2–4, E 0–1.</li>
+              </ul>
+              <p>Foods count when they have saturated fat and salt details. Fiber is included from the foods that list it and left out if none do; the points are then scaled to 12. A grade needs at least 25% of the period's logged calories from assessed foods, and at least 3 days (week) or 7 days (month and lifetime) with at least one of them. Below 70%, or without fiber, the grade is marked provisional. Missing values are unknown, not zero.</p>
+              <p>Details come from saved Open Food Facts or USDA product data. Custom foods, fast food, recipes, meal boxes and edited foods usually lack them. Food groups, variety and processing are not assessed. The limits are app estimates based on the Nordic Nutrition Recommendations 2023, not medical advice.</p>
+            </details>
+          </section>
         </section>
 
         <section id="chatgpt-panel" class="main-panel" role="tabpanel" aria-labelledby="main-tab-chatgpt" data-main-panel="chatgpt" hidden>
@@ -670,10 +704,13 @@
               <p class="eyebrow">YOUR FOOD</p>
               <h2>Today's log <span class="food-count" id="food-count">0 items</span></h2>
             </div>
-            <div class="add-actions">
-              <button class="button button-secondary" id="scan-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10M9 9v6m6-6v6"/></svg><span>Scan barcode</span></button>
-              <button class="button button-primary" id="add-food-button" type="button"><span class="plus">+</span><span>Add food</span></button>
-            </div>
+            <details class="food-shortcuts" id="food-shortcuts">
+              <summary class="button button-primary"><span class="plus" aria-hidden="true">+</span><span>Add food</span></summary>
+              <div class="add-actions">
+                <button class="button button-primary" id="add-food-button" type="button"><span>Add food</span></button>
+                <button class="button button-secondary" id="scan-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10M9 9v6m6-6v6"/></svg><span>Scan barcode</span></button>
+              </div>
+            </details>
           </div>
           <div class="food-list" id="food-list" aria-live="polite"></div>
         </section>
@@ -696,6 +733,18 @@
         <div class="allergy-warning"><strong id="allergen-alert-details"></strong></div>
         <p id="allergen-alert-guidance">A food matching your selected allergies was added to your log. Check the package before eating. If you have symptoms of a severe allergic reaction, call emergency services immediately.</p>
         <button class="button button-primary button-wide" type="button" data-close>Close</button>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="plus-trial-modal" hidden>
+      <section class="modal plus-trial-modal" role="dialog" aria-modal="true" aria-labelledby="plus-trial-title" aria-describedby="plus-trial-text">
+        <div class="modal-header">
+          <div><p class="eyebrow" id="plus-trial-eyebrow">TEST PERIOD</p><h2 id="plus-trial-title">Plus test period</h2></div>
+          <button class="icon-button close-button" type="button" data-close aria-label="Close dialog">×</button>
+        </div>
+        <p id="plus-trial-text"></p>
+        <ul id="plus-trial-features"></ul>
+        <button class="button button-primary button-wide" type="button" data-close>Got it</button>
       </section>
     </div>
 
@@ -740,7 +789,7 @@
             <div id="food-search-results"></div>
           </div>
           <div id="food-amount-field" hidden>
-            <label><span id="food-amount-label">Amount (g)</span><input name="amount" type="number" min="1" max="5000" step="any" value="100" required></label>
+            <label><span id="food-amount-label">Amount (g)</span><input name="amount" type="text" inputmode="decimal" data-decimal min="1" max="5000" step="any" value="100" required></label>
           </div>
           <div id="food-custom-details" hidden>
             <label>Brand (optional)<input name="brand" maxlength="100" placeholder="e.g. Example Foods"></label>
@@ -755,11 +804,11 @@
             <p class="form-note" id="protein-quality-note">Automatic estimates look for signals such as collagen, gelatin, or added free-form amino acids. Nutrition labels may not show enough detail, so you can adjust this.</p>
           </div>
           <fieldset id="food-nutrition-fields" class="food-fields" hidden disabled>
-            <label>Calories<span data-food-basis> / 100 g</span><input name="calories" type="number" min="0" max="1000" step="any" placeholder="e.g. 120" required></label>
+            <label>Calories<span data-food-basis> / 100 g</span><input name="calories" type="text" inputmode="decimal" data-decimal min="0" max="1000" step="any" placeholder="e.g. 120" required></label>
             <div class="form-grid three">
-              <label>Protein<span data-food-basis> / 100 g</span><input name="protein" type="number" min="0" max="100" step="any" placeholder="0" required></label>
-              <label>Carbs<span data-food-basis> / 100 g</span><input name="carbs" type="number" min="0" max="100" step="any" placeholder="0" required></label>
-              <label>Fat<span data-food-basis> / 100 g</span><input name="fat" type="number" min="0" max="100" step="any" placeholder="0" required></label>
+              <label>Protein<span data-food-basis> / 100 g</span><input name="protein" type="text" inputmode="decimal" data-decimal min="0" max="100" step="any" placeholder="0" required></label>
+              <label>Carbs<span data-food-basis> / 100 g</span><input name="carbs" type="text" inputmode="decimal" data-decimal min="0" max="100" step="any" placeholder="0" required></label>
+              <label>Fat<span data-food-basis> / 100 g</span><input name="fat" type="text" inputmode="decimal" data-decimal min="0" max="100" step="any" placeholder="0" required></label>
             </div>
             <p class="form-note" id="food-nutrition-note">Enter nutrition values per 100 g or 100 ml as shown. We'll adjust them to your portion.</p>
           </fieldset>
@@ -825,6 +874,13 @@
         <button id="wear-prize" class="button button-secondary button-wide" type="button" hidden>Use theme</button>
         <p class="form-note">Only unowned themes are drawn. The odds adjust when a category is complete.</p>
         <p id="reward-odds"></p>
+        <section class="achievements" aria-labelledby="achievements-title">
+          <h3 id="achievements-title">Achievements</h3>
+          <p id="achievement-summary" class="form-note"></p>
+          <p id="achievement-message" role="status"></p>
+          <button id="achievement-retry" class="button button-secondary" type="button" hidden>Try again</button>
+          <ol id="achievement-list" class="achievement-list"></ol>
+        </section>
       </section>
     </div>
     <div class="modal-backdrop" id="settings-modal" hidden>

@@ -606,3 +606,62 @@ test("clipboard success copies the user's edited preview", async () => {
   assert.equal(copied, "Edited preview");
   assert.match(app.elements.get("analytics-copy-status").textContent, /Summary copied/);
 });
+
+test("food rating view grades only saved product details and withholds a grade with reasons", () => {
+  const app = createAnalyticsApp();
+  app.context.window.MacroTrackerFoodRating = require("../food-rating.js");
+  app.context.window.MacroTrackerLocalization = require("../localization.js");
+  vm.runInContext(`state.date = "2026-12-25"; currentUser = { id: "user-1" }; rewards = { role: () => "goat", plus: () => true };
+    globalThis.ratingEntry = (date, overrides = {}) => {
+      const entry = { id: date + Math.random(), date, name: "Oats", barcode: "", unit: "g", amount: 100,
+        calories: 200, protein: 10, carbs: 30, fat: 4, ultraNutrients: { fiber: 2.5, "saturated-fat": 2, sodium: 0.2 } };
+      entry.ultraBasis = ultraProductBasis(entry);
+      return Object.assign(entry, overrides);
+    };
+    state.entries = [ratingEntry("2026-12-25")];
+    localPastEntries = [ratingEntry("2026-12-24"), ratingEntry("2026-12-23")];
+    foodRatingRange = "week";
+    renderFoodRating();`, app.context);
+  let result = app.elements.get("food-rating-result").innerHTML;
+  assert.match(result, /Grade A/);
+  assert.match(result, /12 \/ 12 points/);
+  assert.match(app.elements.get("food-rating-notes").innerHTML, /not to you or your whole diet/);
+  assert.match(app.elements.get("food-rating-factors").innerHTML, /Salt<\/span><strong>2.5 g per 1,000 kcal/);
+  assert.match(app.elements.get("food-rating-coverage").innerHTML, /100%/);
+
+  // An edited food no longer matches its saved details and is treated as unknown, never as zero or an E.
+  vm.runInContext(`state.entries[0].calories = 600; state.profile = { country: "Sweden" }; renderFoodRating();`, app.context);
+  result = app.elements.get("food-rating-result").innerHTML;
+  assert.doesNotMatch(result, /food-rating-grade|Betyg [A-E]/);
+  assert.match(result, /För lite underlag för ett betyg/);
+  assert.doesNotMatch(result, /Mindre än 25 %/);
+  assert.match(result, /Färre än 3 dagar/);
+  assert.doesNotMatch(app.elements.get("food-rating-factors").innerHTML, /poäng/);
+  assert.match(app.elements.get("food-rating-coverage").innerHTML, /40 %/);
+
+  // With a third assessed day, 25–70% coverage gives a provisional grade.
+  vm.runInContext(`localPastEntries.push(ratingEntry("2026-12-22")); renderFoodRating();`, app.context);
+  result = app.elements.get("food-rating-result").innerHTML;
+  assert.match(result, /Preliminärt betyg A/);
+  assert.match(result, /food-rating-grade grade-a provisional/);
+  assert.match(app.elements.get("food-rating-notes").innerHTML, /Mindre än 70 %/);
+
+  vm.runInContext(`foodRatingRange = "month"; renderFoodRating();`, app.context);
+  assert.doesNotMatch(app.elements.get("food-rating-coverage").innerHTML, /krävs/);
+  assert.match(app.elements.get("food-rating-result").innerHTML, /Färre än 7 dagar/);
+
+  // Today's energy card shows the week's grade only when one exists.
+  vm.runInContext(`renderTodayFoodRating();`, app.context);
+  const todayRating = app.elements.get("today-food-rating");
+  assert.equal(todayRating.hidden, false);
+  assert.match(todayRating.innerHTML, /Veckans matbetyg.*grade-a provisional/);
+  vm.runInContext(`localPastEntries = []; renderTodayFoodRating();`, app.context);
+  assert.equal(todayRating.hidden, true);
+
+  // Free accounts keep the week grade but not its details.
+  vm.runInContext(`localPastEntries = ["2026-12-24", "2026-12-23", "2026-12-22"].map((date) => ratingEntry(date));
+    rewards.plus = () => false; foodRatingRange = "week"; renderFoodRating();`, app.context);
+  assert.match(app.elements.get("food-rating-result").innerHTML, /food-rating-grade/);
+  assert.match(app.elements.get("food-rating-factors").innerHTML, /ingår i Plus/);
+  assert.equal(app.elements.get("food-rating-coverage").innerHTML, "");
+});

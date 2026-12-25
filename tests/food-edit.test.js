@@ -103,26 +103,166 @@ test("add-food modes show the right fields and keep the portion editable", () =>
   assert.equal(app.elements.get("food-submit-button").hidden, false);
 });
 
-test("food dialog follows the visual viewport and keeps focused fields visible", () => {
+function createRecipeSave(boxes, saveOk = true, setup = "") {
+  const app = createApp();
+  app.context.crypto = require("node:crypto").webcrypto;
+  app.context.writes = [];
+  app.context.messages = [];
+  app.context.saveOk = saveOk;
+  vm.runInContext(setup, app.context);
+  vm.runInContext(`recipeDraft = [{
+    food: { name: "Ingredient", unit: "g", calories: 160, protein: 8, carbs: 12, fat: 4 },
+    amount: 1500,
+  }];
+  saveState = () => {
+    if (saveOk) writes.push(JSON.parse(serializedState()));
+    return saveOk;
+  };
+  render = renderMeals = () => {};
+  showToast = (message) => messages.push(message);`, app.context);
+  const start = app.source.indexOf('byId("recipe-form").addEventListener("submit"');
+  const end = app.source.indexOf('byId("meals-panel").addEventListener("click"', start);
+  vm.runInContext(app.source.slice(start, end), app.context);
+  const form = {
+    elements: { name: { value: "Chili" }, servings: { value: "6" }, boxes: { value: boxes } },
+    reportValidity: () => true,
+    reset() {},
+  };
+  app.elements.get("recipe-form").handlers.submit({ currentTarget: form, preventDefault() {} });
+  return app.context;
+}
+
+test("free accounts keep three recipes and three meal boxes while Plus has no limit", () => {
+  const free = 'currentUser = { id: "user-1" }; rewards = { role: () => "free", plus: () => false };';
+  const withSaved = (key) => `const baseCollections = mealCollections;
+    mealCollections = () => Object.assign(baseCollections(), { ${key}: [{ id: "a" }, { id: "b" }, { id: "c" }] });`;
+  const recipes = createRecipeSave("", true, `${free} ${withSaved("recipes")}`);
+  assert.equal(recipes.writes.length, 0);
+  assert.match(recipes.messages.at(-1), /3 recipes/);
+  const boxes = createRecipeSave("2", true, `${free} ${withSaved("mealPreps")}`);
+  assert.equal(boxes.writes.length, 0);
+  assert.match(boxes.messages.at(-1), /3 meal boxes/);
+  const saveOnly = createRecipeSave("", true, `${free} ${withSaved("mealPreps")}`);
+  assert.equal(saveOnly.writes.length, 1, "a recipe without boxes is not blocked by the box limit");
+  const plus = createRecipeSave("2", true, 'currentUser = { id: "user-1" }; rewards = { role: () => "free", plus: () => true };'
+    + withSaved("recipes"));
+  assert.equal(plus.writes.length, 1);
+});
+
+test("saving a recipe allocates today's servings and meal boxes in a single save", () => {
+  const { writes } = createRecipeSave("4");
+  assert.equal(writes.length, 1);
+  const [saved] = writes;
+  const { recipes, mealPreps } = saved.profile.mealTracker;
+  assert.equal(recipes[0].servings, 6);
+  assert.equal(mealPreps[0].recipeId, recipes[0].id);
+  assert.equal(mealPreps[0].remaining, 4);
+  assert.equal(mealPreps[0].boxWeight, 250);
+  assert.equal(mealPreps[0].perBox.calories, 400);
+  assert.equal(saved.entries[0].amount, 2);
+  assert.equal(saved.entries[0].unit, "portion");
+  assert.equal(saved.entries[0].calories, 800);
+});
+
+test("recipe save distinguishes a blank box count, zero boxes, and all boxes", () => {
+  for (const [input, servings, boxes] of [["", 0, 0], ["0", 6, 0], ["6", 0, 6]]) {
+    const [saved] = createRecipeSave(input).writes;
+    assert.equal(saved.profile.mealTracker.recipes.length, 1);
+    assert.equal(saved.profile.mealTracker.mealPreps[0]?.remaining || 0, boxes);
+    assert.equal(saved.entries[0]?.amount || 0, servings);
+  }
+});
+
+test("recipe save rejects excess boxes and retains the draft without a partial split when storage fails", () => {
+  const invalid = createRecipeSave("7");
+  assert.equal(invalid.writes.length, 0);
+  assert.match(invalid.messages[0], /between 0 and 6/);
+  const failed = createRecipeSave("4", false);
+  assert.equal(vm.runInContext("mealCollections().recipes.length", failed), 0);
+  assert.equal(vm.runInContext("mealCollections().mealPreps.length", failed), 0);
+  assert.equal(vm.runInContext("state.entries.length", failed), 0);
+  assert.equal(vm.runInContext("recipeDraft.length", failed), 1);
+});
+
+test("dialogs follow the visual viewport and keep focused fields visible", () => {
   const app = createApp();
   const modal = app.elements.get("food-modal");
   const properties = {};
-  modal.style.setProperty = (name, value) => { properties[name] = value; };
+  const settingsProperties = {};
+  for (const id of ["food-modal", "scanner-modal", "settings-modal", "allergen-alert-modal", "rewards-modal", "plus-trial-modal"]) {
+    const target = id === "food-modal" ? properties : id === "settings-modal" ? settingsProperties : {};
+    app.elements.get(id).style.setProperty = (name, value) => { target[name] = value; };
+  }
   app.context.window.visualViewport = { offsetTop: 80, height: 360 };
-  vm.runInContext("updateFoodModalViewport()", app.context);
-  assert.equal(properties["--food-viewport-top"], "80px");
-  assert.equal(properties["--food-viewport-height"], "360px");
+  vm.runInContext("updateModalViewport()", app.context);
+  assert.equal(properties["--modal-viewport-top"], "80px");
+  assert.equal(properties["--modal-viewport-height"], "360px");
+  assert.equal(settingsProperties["--modal-viewport-height"], "360px");
   let scrolled = false;
   const input = { matches: () => true, scrollIntoView: () => { scrolled = true; } };
+  for (const id of ["scanner-modal", "settings-modal", "allergen-alert-modal", "rewards-modal", "plus-trial-modal"]) app.elements.get(id).hidden = true;
   modal.contains = (target) => target === input;
   modal.hidden = false;
   app.context.document.activeElement = input;
-  vm.runInContext("keepFoodFieldVisible()", app.context);
+  vm.runInContext("keepModalFieldVisible()", app.context);
   assert.equal(scrolled, true);
   scrolled = false;
   modal.hidden = true;
-  vm.runInContext("keepFoodFieldVisible()", app.context);
+  vm.runInContext("keepModalFieldVisible()", app.context);
   assert.equal(scrolled, false);
+});
+
+test("dialogs close only for a deliberate backdrop press and keep unsaved input", () => {
+  const app = createApp();
+  const documentHandlers = {};
+  app.context.document.addEventListener = (type, handler) => { (documentHandlers[type] ||= []).push(handler); };
+  const ids = ["food-modal", "scanner-modal", "settings-modal", "allergen-alert-modal", "rewards-modal", "plus-trial-modal"];
+  const listeners = Object.fromEntries(ids.map((id) => [id, {}]));
+  for (const id of ids) {
+    app.elements.get(id).addEventListener = (type, handler) => { (listeners[id][type] ||= []).push(handler); };
+  }
+  const el = (id) => app.context.document.getElementById(id);
+  el("account-reset-panel").hidden = true;
+  vm.runInContext("closeModal = (modal) => { modal.hidden = true; globalThis.closed = (globalThis.closed || 0) + 1; };", app.context);
+  const start = app.source.indexOf("let backdropPressModal = null;");
+  const end = app.source.indexOf('byId("food-form").addEventListener("submit"', start);
+  vm.runInContext(app.source.slice(start, end), app.context);
+  const fire = (id, type, target) => listeners[id][type].forEach((handler) => handler({ target }));
+  const press = (id, downTarget, upTarget = app.elements.get(id)) => {
+    fire(id, "pointerdown", downTarget);
+    fire(id, "click", upTarget);
+  };
+  const closed = () => app.context.closed || 0;
+  const food = app.elements.get("food-modal");
+  const field = { closest: () => ({}) };
+
+  press("food-modal", field);
+  assert.equal(closed(), 0, "a drag that starts inside the dialog must not close it");
+  fire("food-modal", "click", food);
+  assert.equal(closed(), 0, "a click without a backdrop press must not close it");
+  fire("food-modal", "input", field);
+  press("food-modal", food);
+  assert.equal(closed(), 0, "typed input is protected from backdrop taps");
+  for (const id of ids) app.elements.get(id).hidden = id !== "food-modal";
+  documentHandlers.keydown.forEach((handler) => handler({ key: "Escape" }));
+  assert.equal(closed(), 0, "typed input is protected from Escape");
+  fire("food-modal", "reset", food);
+  press("food-modal", food);
+  assert.equal(closed(), 1, "a deliberate backdrop press closes a dialog without unsaved input");
+
+  el("account-reset-panel").hidden = false;
+  press("settings-modal", app.elements.get("settings-modal"));
+  assert.equal(closed(), 1, "an unfinished password reset is protected");
+  el("account-reset-panel").hidden = true;
+  press("settings-modal", app.elements.get("settings-modal"));
+  assert.equal(closed(), 2);
+
+  const alert = app.elements.get("allergen-alert-modal");
+  press("allergen-alert-modal", alert);
+  assert.equal(closed(), 2, "the allergen warning ignores backdrop taps");
+  for (const id of ids) app.elements.get(id).hidden = id !== "allergen-alert-modal";
+  documentHandlers.keydown.forEach((handler) => handler({ key: "Escape" }));
+  assert.equal(closed(), 3, "the allergen warning still closes with Escape");
 });
 
 test("viewport resizing updates the food dialog and reveals the focused field", () => {
@@ -130,6 +270,9 @@ test("viewport resizing updates the food dialog and reveals the focused field", 
   const modal = app.elements.get("food-modal");
   const properties = {};
   const handlers = {};
+  for (const id of ["scanner-modal", "settings-modal", "allergen-alert-modal", "rewards-modal", "plus-trial-modal"]) {
+    app.elements.get(id).style.setProperty = () => {};
+  }
   modal.style.setProperty = (name, value) => { properties[name] = value; };
   app.context.window.visualViewport = {
     offsetTop: 70, height: 320,
@@ -144,8 +287,8 @@ test("viewport resizing updates the food dialog and reveals the focused field", 
   const end = app.source.indexOf('byId("camera-start").addEventListener', start);
   vm.runInContext(app.source.slice(start, end), app.context);
   handlers.resize();
-  assert.equal(properties["--food-viewport-height"], "320px");
-  assert.equal(properties["--food-viewport-top"], "70px");
+  assert.equal(properties["--modal-viewport-height"], "320px");
+  assert.equal(properties["--modal-viewport-top"], "70px");
   assert.equal(scrolled, true);
 });
 
@@ -741,6 +884,52 @@ test("custom product nutrition scales to the chosen amount", () => {
   assert.equal(entry.carbs, 50);
   assert.equal(entry.fat, 5);
   assert.equal(entry.ingredients, "oats");
+});
+
+test("custom product nutrition accepts a comma or a period as the decimal separator", () => {
+  const app = createApp();
+  app.context.crypto = require("node:crypto").webcrypto;
+  vm.runInContext(`setFoodFormMode("custom"); render = () => {}; closeModal = () => {};
+    showToast = () => {}; showAddedAllergenAlert = () => {};`, app.context);
+  const start = app.source.indexOf('byId("food-form").addEventListener("submit"');
+  const end = app.source.indexOf('byId("barcode-form").addEventListener', start);
+  vm.runInContext(app.source.slice(start, end), app.context);
+  app.form.values = { name: "Oats", amount: "50,5", calories: "100.5", protein: "8,2", carbs: "20", fat: ",5" };
+  app.form.handlers.submit({ preventDefault() {}, currentTarget: app.form });
+  const entry = vm.runInContext("state.entries[0]", app.context);
+  assert.equal(entry.amount, 50.5);
+  assert.ok(Math.abs(entry.protein - 8.2 * 0.505) < 1e-9);
+  assert.ok(Math.abs(entry.fat - 0.5 * 0.505) < 1e-9);
+  app.form.values = { name: "Oats", amount: "1,2,3", calories: "1", protein: "1", carbs: "1", fat: "1" };
+  app.form.handlers.submit({ preventDefault() {}, currentTarget: app.form });
+  assert.equal(vm.runInContext("state.entries.length", app.context), 1);
+  assert.match(app.elements.get("food-form-error").textContent, /Check your serving amount/);
+});
+
+test("decimal fields parse comma and period but keep their min, max, and step limits", () => {
+  const app = createApp();
+  const parse = (value) => app.context.parseDecimal(value);
+  assert.equal(parse("12,5"), 12.5);
+  assert.equal(parse("12.5"), 12.5);
+  assert.equal(parse(" ,5 "), 0.5);
+  assert.equal(parse("7,"), 7);
+  for (const invalid of ["", "1,2,3", "1.2,3", "1e3", "12,5 g", "abc", "."]) assert.ok(Number.isNaN(parse(invalid)), invalid);
+  const error = (value, attributes) => app.context.decimalInputError({ value, getAttribute: (name) => attributes[name] ?? null });
+  const weight = { min: "30", max: "350", step: "0.1" };
+  assert.equal(error("72,5", weight), "");
+  assert.equal(error("72.5", weight), "");
+  assert.equal(error("", weight), "");
+  assert.equal(error("72,55", weight), "Enter a number in steps of 0.1.");
+  assert.equal(error("29,9", weight), "Enter a number between 30 and 350.");
+  assert.equal(error("7O", weight), "Enter a number.");
+  const calories = { min: "500", max: "10000", step: "50" };
+  assert.equal(error("2050", calories), "");
+  assert.equal(error("2025", calories), "Enter a number in steps of 50.");
+  assert.equal(error("0,01", { min: "0.01", max: "5000", step: "any" }), "");
+  vm.runInContext('state.profile = { country: "Sweden" }', app.context);
+  app.context.window.MacroTrackerLocalization = require("../localization.js");
+  assert.equal(error("72,55", weight), "Ange ett tal i steg om 0,1.");
+  assert.equal(error("400", weight), "Ange ett tal mellan 30 och 350.");
 });
 
 test("a storage failure is not replaced by a success message when adding food", () => {

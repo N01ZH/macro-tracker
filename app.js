@@ -160,6 +160,7 @@ let editingAllergies = false;
 let analyticsRange = "week";
 let analyticsMetric = "all";
 let analyticsView = "standard";
+let foodRatingRange = "week";
 let summaryScope = null;
 let summaryValid = false;
 let summaryUltraSignature = null;
@@ -172,7 +173,8 @@ let recipeEdit = null;
 let backupImportPreview = null;
 
 const byId = (id) => document.getElementById(id);
-const modals = ["food-modal", "scanner-modal", "settings-modal", "allergen-alert-modal", "rewards-modal"].map(byId);
+const modals = ["food-modal", "scanner-modal", "settings-modal", "allergen-alert-modal", "rewards-modal", "plus-trial-modal"].map(byId);
+const modalsWithUnsavedInput = new Set();
 
 function loadState(storageKey = GUEST_STORAGE_KEY, fallbackKey = null) {
   try {
@@ -823,6 +825,7 @@ async function activateAccount(user, { guestData = null, bootstrap = false } = {
   if (currentUser?.id !== user.id) clearSummaryPreview();
   currentUser = user;
   rewards?.switchUser(user.id);
+  achievements?.switchUser(user.id);
   activeStorageKey = `${ACCOUNT_STORAGE_PREFIX}${user.id}`;
   localPastEntries = loadPastEntries(activeStorageKey);
   cloudSyncReady = false;
@@ -966,6 +969,7 @@ function persistActiveState() {
 }
 
 let rewards = null;
+let achievements = null;
 
 function updateRewardGoals() {
   const weight = state.profile?.weightKg;
@@ -1000,7 +1004,15 @@ function setTheme(theme) {
 
 function initializeTheme() {
   if (window.MacroTrackerRewards) {
-    rewards = window.MacroTrackerRewards.init({ byId, appText, showModal, closeModal, showToast, onRoleChange: updateTabLocks });
+    if (window.MacroTrackerAchievements) {
+      achievements = window.MacroTrackerAchievements.init({ byId, appText });
+      achievements.switchUser(currentUser?.id ?? null);
+      byId("rewards-button").addEventListener("click", () => achievements.refresh());
+    }
+    rewards = window.MacroTrackerRewards.init({
+      byId, appText, showModal, closeModal, showToast, onRoleChange: updatePlusAccess,
+      onPrize: () => achievements?.refresh(),
+    });
     rewards.switchUser(currentUser?.id ?? null);
     return;
   }
@@ -1009,11 +1021,73 @@ function initializeTheme() {
 }
 
 const PAID_ROLES = ["goat", "ultra_instinkt"];
+const FREE_RECIPE_LIMIT = 3;
+const FREE_MEAL_PREP_LIMIT = 3;
+const PLUS_FEATURES = [
+  "Ultra macro: vitamins, minerals and other nutrients",
+  "Full food rating: points per factor, coverage, month and lifetime",
+  "Lifetime nutrition analytics",
+  "Calorie comparison in weight goals",
+  "ChatGPT summaries",
+  "Unlimited recipes and meal boxes (Free: 3 of each)",
+];
+
+// Plus is Goat, Ultra instinkt or an active one-day test period from the server.
+function hasPlus() {
+  if (!currentUser || !rewards) return false;
+  return rewards.plus ? rewards.plus() : PAID_ROLES.includes(rewards.role());
+}
+
+function plusLockedNote(text) {
+  return `<p class="analytics-note plus-note">🔒 ${appText(text)}</p>`;
+}
+
+function showPlusTrialNotice() {
+  if (!currentUser || !rewards?.trialEndsAt || PAID_ROLES.includes(rewards.role())) return;
+  const end = rewards.trialEndsAt();
+  if (!end) return;
+  // Never cover a form the user is filling in; closeModal retries afterwards.
+  if (modals.some((modal) => !modal.hidden && (modalHasUnsavedInput(modal)
+    || !["settings-modal", "rewards-modal"].includes(modal.id)))) return;
+  const active = end > Date.now();
+  const key = `macromate.plus-trial-${active ? "started" : "ended"}.${currentUser.id}`;
+  try {
+    if (localStorage.getItem(key)) return;
+    localStorage.setItem(key, "1");
+  } catch (error) {
+    return;
+  }
+  const endLabel = dateLabel(new Date(end), { dateStyle: "medium", timeStyle: "short" });
+  byId("plus-trial-eyebrow").textContent = appText(active ? "TEST PERIOD" : "TEST PERIOD OVER");
+  byId("plus-trial-title").textContent = appText(active ? "You're testing Plus for 1 day" : "Your Plus test period has ended");
+  byId("plus-trial-text").textContent = active
+    ? `${appText("This is a free test period, not a subscription. Plus is unlocked until")} ${endLabel}. ${appText("After that your account goes back to Free automatically. Nothing is charged and nothing you saved is deleted.")}`
+    : appText("Your account is back on Free. Everything you saved is kept, but these Plus features are locked again:");
+  byId("plus-trial-features").innerHTML = PLUS_FEATURES.map((feature) => `<li>${appText(feature)}</li>`).join("");
+  showModal(byId("plus-trial-modal"));
+}
+
+function updatePlusAccess() {
+  updateTabLocks();
+  const plus = hasPlus();
+  document.querySelectorAll("[data-plus]").forEach((element) => {
+    element.classList.toggle("plus-locked", !plus);
+    element.title = plus ? "" : appText("Part of Plus");
+  });
+  if (!plus) {
+    if (analyticsView === "ultra") selectAnalyticsView("standard");
+    if (analyticsRange === "lifetime") document.querySelector('[data-analytics-range="week"]')?.click();
+    if (foodRatingRange !== "week") document.querySelector('[data-food-rating-range="week"]')?.click();
+  }
+  if (analyticsView === "weight") renderWeightProgress();
+  if (analyticsView === "rating") renderFoodRating();
+  showPlusTrialNotice();
+}
 
 function tabLockReason(name) {
   if (name === "meals" && !currentUser) return "Sign in to use Meals.";
-  if (name === "chatgpt" && !PAID_ROLES.includes(rewards?.role())) {
-    return currentUser ? "ChatGPT summaries are for Goat and Ultra instinkt accounts." : "Sign in with a Goat or Ultra instinkt account to use ChatGPT summaries.";
+  if (name === "chatgpt" && !hasPlus()) {
+    return currentUser ? "ChatGPT summaries are part of Plus." : "Sign in to try Plus and ChatGPT summaries.";
   }
   return "";
 }
@@ -1213,6 +1287,46 @@ function appLocale() {
 
 function appText(text) {
   return window.MacroTrackerLocalization?.translateText(text, appLanguage()) || text;
+}
+
+// Decimal fields are text inputs so both "12.5" and "12,5" can be typed on every keyboard.
+const DECIMAL_TEXT = /^-?(?:\d+(?:[.,]\d*)?|[.,]\d+)$/;
+
+function normalizeDecimalText(value) {
+  const text = String(value ?? "").trim();
+  return DECIMAL_TEXT.test(text) ? text.replace(",", ".") : text;
+}
+
+function parseDecimal(value) {
+  const text = normalizeDecimalText(value);
+  return DECIMAL_TEXT.test(text) ? Number(text) : NaN;
+}
+
+function decimalInputError(input) {
+  const text = String(input.value ?? "").trim();
+  if (!text) return "";
+  const value = parseDecimal(text);
+  if (!Number.isFinite(value)) return appText("Enter a number.");
+  const limit = (name) => {
+    const raw = input.getAttribute(name);
+    return raw === null || raw === "" || !Number.isFinite(Number(raw)) ? null : Number(raw);
+  };
+  const label = (number) => number.toLocaleString(appLocale(), { maximumFractionDigits: 3, useGrouping: false });
+  const min = limit("min");
+  const max = limit("max");
+  if ((min !== null && value < min) || (max !== null && value > max)) {
+    return appText(`Enter a number between ${label(min ?? -Infinity)} and ${label(max ?? Infinity)}.`);
+  }
+  const step = limit("step");
+  if (step > 0) {
+    const steps = (value - (min ?? 0)) / step;
+    if (Math.abs(steps - Math.round(steps)) > 1e-6) return appText(`Enter a number in steps of ${label(step)}.`);
+  }
+  return "";
+}
+
+function syncDecimalValidity(root = document) {
+  root.querySelectorAll("input[data-decimal]").forEach((input) => input.setCustomValidity(decimalInputError(input)));
 }
 
 function applyCountryLanguage() {
@@ -1430,9 +1544,93 @@ function renderUltra() {
   byId("summary-ultra-status").textContent = message;
 }
 
+const FOOD_RATING_FACTORS = {
+  fiber: { label: "Fiber", unit: "g per 1,000 kcal" },
+  saturatedFat: { label: "Saturated fat", unit: "% of calories" },
+  salt: { label: "Salt", unit: "g per 1,000 kcal" },
+};
+const FOOD_RATING_REASONS = {
+  "no-foods": "No foods are logged in this period.",
+  "no-energy": "Foods in this period have no calories to compare.",
+  "unknown-energy": "Some foods in this period are missing calories, so the share with details cannot be checked.",
+  "low-coverage": "Less than 25% of logged calories come from foods with saturated fat and salt details.",
+};
+
+function foodRatingNumber(value, unit = "") {
+  const number = value.toLocaleString(appLocale(), { maximumFractionDigits: 1 });
+  if (unit.startsWith("%")) return `${number}${appLanguage() === "sv" ? " " : ""}${appText(unit)}`;
+  return unit ? `${number} ${appText(unit)}` : number;
+}
+
+function rateFoods(range) {
+  return window.MacroTrackerFoodRating.rateFoodLog(allFoodEntries(), {
+    range,
+    today: state.date,
+    // Edited foods no longer match their saved product details, as in Ultra macro.
+    nutrientsFor: (entry) => (entry?.ultraBasis && entry.ultraBasis === ultraProductBasis(entry) ? entry.ultraNutrients : null),
+  });
+}
+
+function renderTodayFoodRating() {
+  const button = byId("today-food-rating");
+  const rating = rateFoods("week");
+  button.hidden = !rating.grade;
+  if (!rating.grade) return;
+  const gradeClass = `food-rating-grade grade-${rating.grade.toLowerCase()}${rating.provisional ? " provisional" : ""}`;
+  const label = rating.provisional ? appText("Provisional grade") : appText("Grade");
+  button.setAttribute("aria-label", `${appText("Food rating this week")}: ${label} ${rating.grade}`);
+  button.innerHTML = `<span>${appText("Food rating this week")}</span><span class="${gradeClass}" aria-hidden="true">${rating.grade}</span>`;
+}
+
+function renderFoodRating() {
+  const rating = rateFoods(foodRatingRange);
+  const dateOptions = { month: "short", day: "numeric", year: "numeric" };
+  const period = `${dateLabel(dateFromKey(rating.startDate), dateOptions)} – ${dateLabel(dateFromKey(rating.endDate), dateOptions)}`;
+  let result;
+  if (rating.grade) {
+    const notes = [];
+    if (rating.coverage < rating.minCoverage) notes.push("Less than 70% of logged calories could be assessed, so this grade is provisional.");
+    if (rating.factors[0].points === null) notes.push("No assessed food has fiber details, so fiber is not included.");
+    else if (rating.fiberCoverage < 1) notes.push("Fiber is based only on the assessed foods that list it.");
+    const label = rating.provisional ? `${appText("Provisional grade")} ${rating.grade}` : `${appText("Grade")} ${rating.grade}`;
+    const gradeClass = `food-rating-grade grade-${rating.grade.toLowerCase()}${rating.provisional ? " provisional" : ""}`;
+    result = `<span class="${gradeClass}" aria-hidden="true">${rating.grade}</span>`
+      + `<div><strong>${label}</strong><span>${rating.points} / ${rating.maxPoints} ${appText("points")}</span>`
+      + `<span>${period}</span></div>`;
+    byId("food-rating-notes").innerHTML = ["Applies only to the assessed foods, not to you or your whole diet.", ...notes]
+      .map((note) => `<li>${appText(note)}</li>`).join("");
+  } else {
+    const reasons = rating.reasons.map((reason) => appText(reason === "few-days"
+      ? (rating.minDays === 3 ? "Fewer than 3 days have a food with these details." : "Fewer than 7 days have a food with these details.")
+      : FOOD_RATING_REASONS[reason]));
+    result = `<div><strong>${appText("Not enough data for a grade")}</strong><span>${period}</span>`
+      + `<ul>${reasons.map((reason) => `<li>${reason}</li>`).join("")}</ul></div>`;
+    byId("food-rating-notes").innerHTML = "";
+  }
+  byId("food-rating-result").innerHTML = result;
+  if (!hasPlus()) {
+    byId("food-rating-factors").innerHTML = plusLockedNote("Points per factor, coverage, month and lifetime are part of Plus.");
+    byId("food-rating-coverage").innerHTML = "";
+    return;
+  }
+  byId("food-rating-factors").innerHTML = rating.factors.map((factor) => {
+    const { label, unit } = FOOD_RATING_FACTORS[factor.key];
+    const value = factor.value === null ? appText("Not available") : foodRatingNumber(factor.value, unit);
+    const points = rating.grade && factor.points !== null ? `<span>${factor.points} / ${factor.maxPoints} ${appText("points")}</span>` : "";
+    return `<article class="analytics-stat"><span>${appText(label)}</span><strong>${value}</strong>${points}</article>`;
+  }).join("");
+  const coverage = Math.floor(rating.coverage * 100);
+  byId("food-rating-coverage").innerHTML = [
+    ["Calories from assessed foods", foodRatingNumber(coverage, "%")],
+    ["Days with an assessed food", String(rating.assessableDays)],
+    ["Assessed foods", `${rating.assessableFoods} / ${rating.foods}`],
+    ["Days with food logged", String(rating.loggedDays)],
+  ].map(([label, value]) => `<article class="analytics-stat"><span>${appText(label)}</span><strong>${value}</strong></article>`).join("");
+}
+
 function selectAnalyticsView(view) {
   analyticsView = view;
-  for (const name of ["standard", "ultra", "weight"]) {
+  for (const name of ["standard", "ultra", "weight", "rating"]) {
     const active = name === view;
     byId(`analytics-${name}-view`).hidden = !active;
     const button = byId(`analytics-${name}-button`);
@@ -1441,6 +1639,7 @@ function selectAnalyticsView(view) {
   }
   if (view === "ultra") renderUltra();
   if (view === "weight") renderWeightProgress();
+  if (view === "rating") renderFoodRating();
 }
 
 function formatWeight(weight, signed = false) {
@@ -1460,7 +1659,7 @@ function renderWeightProgress() {
     ["Change since first weigh-in", formatWeight(change, true)],
     ["Change needed to reach target", formatWeight(remaining, true)],
   ]);
-  byId("weight-calorie-summary").innerHTML = stats([
+  byId("weight-calorie-summary").innerHTML = !hasPlus() ? plusLockedNote("The calorie comparison is part of Plus.") : stats([
     ["Days with food logged", fmt(loggedDays)],
     ["Days over calorie goal", loggedDays ? fmt(daysOver) : "—"],
     ["Average daily difference from goal", averageDelta === null ? "—"
@@ -1886,6 +2085,7 @@ function renderAdvice() {
 function render() {
   applyCountryLanguage();
   rewards?.render();
+  achievements?.render();
   renderMeals();
   if (unreadableStorageKeys.has(activeStorageKey)) {
     const warning = byId("storage-error");
@@ -1894,6 +2094,8 @@ function render() {
   }
   refreshAgeAdjustedGoals();
   if (analyticsView === "weight") renderWeightProgress();
+  if (analyticsView === "rating") renderFoodRating();
+  renderTodayFoodRating();
   renderAdvice();
   const date = new Date(`${state.date}T12:00:00`);
   byId("today-label").textContent = `Today, ${dateLabel(date, { month: "short", day: "numeric" })}`;
@@ -1997,32 +2199,45 @@ function escapeHtml(text) {
 
 function showModal(modal) {
   modals.forEach((item) => { item.hidden = item !== modal; });
-  if (modal === byId("food-modal")) {
-    updateFoodModalViewport();
-    modal.scrollTop = 0;
-  }
+  modalsWithUnsavedInput.delete(modal);
+  updateModalViewport();
+  modal.scrollTop = 0;
   modal.querySelector("input, button")?.focus();
 }
 
 function closeModal(modal) {
   modal.hidden = true;
+  modalsWithUnsavedInput.delete(modal);
   if (modal === byId("rewards-modal")) byId("rewards-button").focus();
   if (modal === byId("scanner-modal")) stopCamera();
   if (modal === byId("food-modal")) foodSearchGeneration += 1;
+  if (modal !== byId("plus-trial-modal")) showPlusTrialNotice();
 }
 
-function updateFoodModalViewport() {
+// Backdrop taps and Escape must not discard typing or an unfinished password reset; the close button always works.
+function modalHasUnsavedInput(modal) {
+  if (modal === byId("settings-modal") && !byId("account-reset-panel").hidden) return true;
+  return modalsWithUnsavedInput.has(modal);
+}
+
+function dismissModalFromBackdrop(modal) {
+  if (modal === byId("allergen-alert-modal") || modalHasUnsavedInput(modal)) return;
+  closeModal(modal);
+}
+
+function updateModalViewport() {
   const viewport = window.visualViewport;
   if (!viewport) return;
-  const style = byId("food-modal").style;
-  style.setProperty("--food-viewport-top", `${viewport.offsetTop}px`);
-  style.setProperty("--food-viewport-height", `${viewport.height}px`);
+  for (const modal of modals) {
+    modal.style.setProperty("--modal-viewport-top", `${viewport.offsetTop}px`);
+    modal.style.setProperty("--modal-viewport-height", `${viewport.height}px`);
+  }
 }
 
-function keepFoodFieldVisible() {
-  const modal = byId("food-modal");
+function keepModalFieldVisible() {
+  const modal = modals.find((item) => !item.hidden);
   const active = document.activeElement;
-  if (!modal.hidden && active && modal.contains(active) && active.matches("input, textarea, select")) {
+  if (modal && active && modal.contains(active) && active.matches("input, textarea, select")) {
     active.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 }
@@ -2077,8 +2292,7 @@ function showToast(message) {
   toastTimer = setTimeout(() => toast.classList.remove("visible"), 2800);
 }
 
-function addEntry(product, amount) {
-  rolloverDate();
+function makeFoodEntry(product, amount) {
   const ratio = amount / (product.unit === "portion" ? 1 : 100);
   const entry = {
     id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
@@ -2100,7 +2314,12 @@ function addEntry(product, amount) {
   };
   if (entry.ultraNutrients) entry.ultraBasis = ultraProductBasis(entry);
   if (currentUser) entry.rewardGoal = [];
-  state.entries.unshift(entry);
+  return entry;
+}
+
+function addEntry(product, amount) {
+  rolloverDate();
+  state.entries.unshift(makeFoodEntry(product, amount));
   const saved = saveState();
   render();
   return saved;
@@ -2110,12 +2329,16 @@ function mealCollections() {
   return window.MacroTrackerMealTools.normalizeCollections(state.profile);
 }
 
-function saveMealCollections(collections) {
+function saveMealCollections(collections, log = null) {
+  rolloverDate();
   const previousProfile = state.profile;
+  const entry = log ? makeFoodEntry(log.product, log.amount) : null;
   const stored = state.profile?.mealTracker && typeof state.profile.mealTracker === "object" ? state.profile.mealTracker : {};
   state.profile = { ...(state.profile || {}), mealTracker: { ...stored, ...collections } };
+  if (entry) state.entries.unshift(entry);
   if (!saveState()) {
     state.profile = previousProfile;
+    if (entry) state.entries = state.entries.filter((item) => item.id !== entry.id);
     renderMeals();
     return false;
   }
@@ -2204,11 +2427,11 @@ function recipeEditFields(recipe) {
   return `<form class="recipe-edit-form meal-form" data-recipe-id="${escapeHtml(recipe.id)}">
       <p class="form-note">Change the cooked totals if they differ from the ingredients, for example after water loss. Leave weight empty if unknown.</p>
       <div class="form-grid recipe-total-grid">
-        <label>Total weight (g)<input name="weight" type="number" min="1" max="50000" step="any" value="${value("weight", rounded(totals.weight))}"></label>
-        <label>Calories<input name="calories" type="number" min="0" max="100000" step="any" required value="${value("calories", rounded(totals.calories))}"></label>
-        <label>Protein (g)<input name="protein" type="number" min="0" max="10000" step="any" required value="${value("protein", rounded(totals.protein))}"></label>
-        <label>Carbs (g)<input name="carbs" type="number" min="0" max="10000" step="any" required value="${value("carbs", rounded(totals.carbs))}"></label>
-        <label>Fat (g)<input name="fat" type="number" min="0" max="10000" step="any" required value="${value("fat", rounded(totals.fat))}"></label>
+        <label>Total weight (g)<input name="weight" type="text" inputmode="decimal" data-decimal min="1" max="50000" step="any" value="${value("weight", rounded(totals.weight))}"></label>
+        <label>Calories<input name="calories" type="text" inputmode="decimal" data-decimal min="0" max="100000" step="any" required value="${value("calories", rounded(totals.calories))}"></label>
+        <label>Protein (g)<input name="protein" type="text" inputmode="decimal" data-decimal min="0" max="10000" step="any" required value="${value("protein", rounded(totals.protein))}"></label>
+        <label>Carbs (g)<input name="carbs" type="text" inputmode="decimal" data-decimal min="0" max="10000" step="any" required value="${value("carbs", rounded(totals.carbs))}"></label>
+        <label>Fat (g)<input name="fat" type="text" inputmode="decimal" data-decimal min="0" max="10000" step="any" required value="${value("fat", rounded(totals.fat))}"></label>
         <label>Servings<input name="servings" type="number" min="1" max="100" step="1" required value="${value("servings", recipe.servings)}"></label>
       </div>
       <div class="account-actions">
@@ -2226,8 +2449,12 @@ function recipeEditFields(recipe) {
 
 function recipeEditValues(form) {
   const values = Object.fromEntries(new FormData(form));
+  const totals = { ...values };
+  for (const key of ["weight", "calories", ...MACROS]) {
+    if (key in totals) totals[key] = normalizeDecimalText(totals[key]);
+  }
   return {
-    totals: window.MacroTrackerMealTools.validTotals(values),
+    totals: window.MacroTrackerMealTools.validTotals(totals),
     servings: Number(values.servings),
     boxes: Number(values.boxes),
     raw: values,
@@ -3008,21 +3235,22 @@ function renderLookupProduct(product) {
   const actions = document.createElement("div");
   actions.className = "lookup-actions";
   const amountInput = document.createElement("input");
-  amountInput.type = "number";
-  amountInput.min = "1";
-  amountInput.max = "5000";
-  amountInput.step = "any";
+  amountInput.type = "text";
+  amountInput.setAttribute("inputmode", "decimal");
+  amountInput.setAttribute("data-decimal", "");
+  amountInput.setAttribute("min", "1");
+  amountInput.setAttribute("max", "5000");
+  amountInput.setAttribute("step", "any");
   amountInput.value = String(product.defaultAmount || 100);
   amountInput.setAttribute("aria-label", `Amount in ${product.unit || "g"}`);
   const updateAmounts = () => {
-    const amount = Number(amountInput.value);
+    const amount = parseDecimal(amountInput.value);
     const valid = Number.isFinite(amount) && amount >= 1 && amount <= 5000;
     for (const item of amounts) item.amount.textContent = valid ? `${(product[item.key] * amount / 100).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${item.unit}` : "—";
     const estimate = product.volumeMl
       ? ` Package: ${fmt(product.volumeMl)} ml (approximately ${fmt(product.volumeMl)} g, assuming 1 g/ml).`
       : "";
     basis.textContent = valid ? `Nutrition for ${fmt(amount)} ${product.unit || "g"}.${estimate}` : `Enter an amount between 1 and 5000 ${product.unit || "g"}.${estimate}`;
-    amountInput.setCustomValidity("");
   };
   amountInput.addEventListener("input", updateAmounts);
   updateAmounts();
@@ -3031,9 +3259,9 @@ function renderLookupProduct(product) {
   addButton.type = "button";
   addButton.textContent = "Add food";
   addButton.addEventListener("click", () => {
-    const amount = Number(amountInput.value);
+    const amount = parseDecimal(amountInput.value);
     if (!Number.isFinite(amount) || amount < 1 || amount > 5000) {
-      amountInput.setCustomValidity(`Enter an amount between 1 and 5000 ${product.unit || "g"}.`);
+      amountInput.setCustomValidity(decimalInputError(amountInput) || `Enter an amount between 1 and 5000 ${product.unit || "g"}.`);
       amountInput.reportValidity();
       return;
     }
@@ -3331,14 +3559,19 @@ async function stopCamera() {
   return stopped;
 }
 
-byId("add-food-button").addEventListener("click", openAddFoodForm);
+byId("add-food-button").addEventListener("click", () => {
+  byId("food-shortcuts").open = false;
+  openAddFoodForm();
+});
 
 if (["theme-choices", "theme-plain", "theme-light", "theme-girly", "goal-glow", "goal-arm", "goal-arm-under", "goal-arm-met", "account-signed-in-actions", "profile-form", "profile-country",
   "food-mode-choices", "food-mode-search", "food-mode-custom", "food-name-fields", "food-custom-details", "food-nutrition-fields",
   "analytics-standard-view", "analytics-ultra-view", "analytics-standard-button", "analytics-ultra-button", "analytics-weight-view", "analytics-weight-button", "ultra-results", "ultra-status", "summary-ultra-controls", "summary-ultra-status",
+  "analytics-rating-view", "analytics-rating-button", "food-rating-result", "food-rating-factors",   "food-rating-coverage", "food-rating-notes", "today-food-rating", "main-tab-analytics", "analytics-panel",
+    "plus-trial-modal", "plus-trial-eyebrow", "plus-trial-title", "plus-trial-text", "plus-trial-features",
   "menu-source", "menu-custom", "food-nutrition-note", "weight-progress-chart", "target-weight", "rewards-button", "rewards-modal",
   "meals-panel", "meal-favorites", "meal-products", "meal-recipes", "recipe-draft-list",
-  "recipe-food", "personal-product-form", "recipe-ingredient-form", "recipe-form",
+  "recipe-food", "personal-product-form", "recipe-ingredient-form", "recipe-form", "food-shortcuts",
   "meal-preps", "recipe-search", "recipe-product-search", "recipe-search-status", "recipe-amount-label",
   "food-mode-favorites", "food-favorites-section", "food-favorites-status", "food-favorites-results",
   "data-tools", "sync-tools", "camera-choice", "camera-select", "main-tab-today", "main-tab-meals", "main-tab-chatgpt", "meals-tab-lock", "chatgpt-tab-lock",
@@ -3366,6 +3599,7 @@ if (new URL(window.location.href).searchParams.has("macrotracker-refresh")) {
 }
 
 byId("scan-button").addEventListener("click", () => {
+  byId("food-shortcuts").open = false;
   resetFormError("barcode-error");
   byId("barcode-input").setCustomValidity("");
   byId("lookup-result").hidden = true;
@@ -3375,6 +3609,16 @@ byId("scan-button").addEventListener("click", () => {
       ? "Couldn't stop the camera. Reload the page before trying again."
       : "Your camera is ready when you are.";
   showModal(byId("scanner-modal"));
+});
+
+byId("food-shortcuts").addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !event.currentTarget.open) return;
+  event.currentTarget.open = false;
+  event.currentTarget.querySelector("summary").focus();
+});
+document.addEventListener("click", (event) => {
+  const shortcuts = byId("food-shortcuts");
+  if (shortcuts.open && !shortcuts.contains(event.target)) shortcuts.open = false;
 });
 
 byId("settings-button").addEventListener("click", () => {
@@ -3489,8 +3733,8 @@ byId("weight-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   if (!form.reportValidity()) return;
-  const weightKg = Number(form.elements.weightKg.value);
-  const targetWeightKg = Number(form.elements.targetWeightKg.value);
+  const weightKg = parseDecimal(form.elements.weightKg.value);
+  const targetWeightKg = parseDecimal(form.elements.targetWeightKg.value);
   if (!window.MacroMateGoalTargets.isValidWeight(weightKg) || !window.MacroMateGoalTargets.isValidWeight(targetWeightKg)) {
     byId("weight-error").textContent = appText("Enter a weight between 30 and 350 kg.");
     return;
@@ -3517,14 +3761,38 @@ document.querySelectorAll("[data-close]").forEach((button) => {
   button.addEventListener("click", () => closeModal(button.closest(".modal-backdrop")));
 });
 
+let backdropPressModal = null;
 modals.forEach((modal) => {
-  modal.addEventListener("click", (event) => {
-    if (event.target === modal) closeModal(modal);
+  // Only a press that starts and ends on the backdrop closes, so drags or text selection from inside the dialog do not.
+  modal.addEventListener("pointerdown", (event) => {
+    backdropPressModal = event.target === modal ? modal : null;
   });
+  modal.addEventListener("click", (event) => {
+    const intentional = event.target === modal && backdropPressModal === modal;
+    backdropPressModal = null;
+    if (intentional) dismissModalFromBackdrop(modal);
+  });
+  for (const type of ["input", "change"]) {
+    modal.addEventListener(type, (event) => {
+      if (event.target.closest?.("form")) modalsWithUnsavedInput.add(modal);
+    });
+  }
+  // "reset" does not bubble, so listen during capture; a reset form has nothing left to lose.
+  modal.addEventListener("reset", () => modalsWithUnsavedInput.delete(modal), true);
+  modal.addEventListener("focusin", () => setTimeout(keepModalFieldVisible, 250));
 });
 
+document.addEventListener("input", (event) => {
+  if (event.target.matches?.("input[data-decimal]")) event.target.setCustomValidity(decimalInputError(event.target));
+}, true);
+// Values set by code (reset, prefill) never fire "input", so refresh before any click or Enter can submit.
+document.addEventListener("click", () => syncDecimalValidity(), true);
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") modals.forEach((modal) => { if (!modal.hidden) closeModal(modal); });
+  if (event.key === "Enter") syncDecimalValidity();
+}, true);
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") modals.forEach((modal) => { if (!modal.hidden && !modalHasUnsavedInput(modal)) closeModal(modal); });
   if (event.key !== "Tab") return;
   const modal = modals.find((item) => !item.hidden);
   if (!modal) return;
@@ -3545,8 +3813,8 @@ byId("food-form").addEventListener("submit", (event) => {
   }
   const form = event.currentTarget;
   const values = Object.fromEntries(new FormData(form));
-  const amount = Number(values.amount);
-  const nutrition = Object.fromEntries(["calories", ...MACROS].map((key) => [key, Number(values[key])]));
+  const amount = parseDecimal(values.amount);
+  const nutrition = Object.fromEntries(["calories", ...MACROS].map((key) => [key, parseDecimal(values[key])]));
   if (!form.reportValidity()) return;
   const name = String(values.name).trim();
   const isPortion = foodFormUnit === "portion";
@@ -3625,10 +3893,10 @@ byId("personal-product-form").addEventListener("submit", (event) => {
     name: String(values.name).trim(),
     barcode,
     unit: values.unit,
-    calories: Number(values.calories),
-    protein: Number(values.protein),
-    carbs: Number(values.carbs),
-    fat: Number(values.fat),
+    calories: parseDecimal(values.calories),
+    protein: parseDecimal(values.protein),
+    carbs: parseDecimal(values.carbs),
+    fat: parseDecimal(values.fat),
   });
   if (!product) {
     showToast("Check the product name and nutrition values.");
@@ -3654,7 +3922,7 @@ byId("recipe-ingredient-form").addEventListener("submit", (event) => {
   const form = event.currentTarget;
   if (!form.reportValidity()) return;
   const product = mealFoodOptions().find((item) => item.id === form.elements.food.value);
-  const amount = Number(form.elements.amount.value);
+  const amount = parseDecimal(form.elements.amount.value);
   if (!product || !Number.isFinite(amount) || amount <= 0 || amount > 5000) {
     showToast("Choose a saved food and a valid ingredient amount.");
     return;
@@ -3673,23 +3941,53 @@ byId("recipe-form").addEventListener("submit", (event) => {
   if (!form.reportValidity()) return;
   const name = form.elements.name.value.trim();
   const servings = Number(form.elements.servings.value);
-  const nutrition = window.MacroTrackerMealTools.recipeNutrition(recipeDraft, servings);
-  if (!name || name.length > 100 || !nutrition) {
+  const tools = window.MacroTrackerMealTools;
+  const nutrition = tools.recipeNutrition(recipeDraft, servings);
+  if (!name || name.length > 100 || !Number.isInteger(servings) || servings < 1 || servings > 100 || !nutrition) {
     showToast("Add at least one valid ingredient and check the number of servings.");
     return;
   }
+  const boxInput = form.elements.boxes.value.trim();
+  const boxes = boxInput === "" ? null : Number(boxInput);
+  const maxBoxes = Math.min(servings, tools.MAX_MEAL_BOXES);
+  if (boxes !== null && (!Number.isInteger(boxes) || boxes < 0 || boxes > maxBoxes)) {
+    showToast(`Choose a whole number between 0 and ${maxBoxes} meal boxes.`);
+    return;
+  }
   const collections = mealCollections();
-  collections.recipes.push({
+  if (!hasPlus() && collections.recipes.length >= FREE_RECIPE_LIMIT) {
+    showToast(appText("Free accounts can save 3 recipes. Plus has no limit."));
+    return;
+  }
+  if (!hasPlus() && boxes > 0 && collections.mealPreps.length >= FREE_MEAL_PREP_LIMIT) {
+    showToast(appText("Free accounts can save 3 meal boxes. Plus has no limit."));
+    return;
+  }
+  const recipe = {
     id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
     name,
     servings,
     ingredients: recipeDraft.map((item) => ({ food: { ...item.food }, amount: item.amount })),
-  });
-  if (saveMealCollections(collections)) {
+  };
+  if (boxes > 0) {
+    const prep = tools.createMealPrep(recipe, boxes,
+      crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`, servings);
+    if (!prep) {
+      showToast("Check the recipe totals before splitting it.");
+      return;
+    }
+    collections.mealPreps.push(prep);
+  }
+  collections.recipes.push(recipe);
+  const todayServings = boxes === null ? 0 : servings - boxes;
+  const log = todayServings > 0 ? { product: { name, unit: "portion", ...nutrition }, amount: todayServings } : null;
+  if (saveMealCollections(collections, log)) {
     recipeDraft = [];
     form.reset();
     form.elements.servings.value = "2";
-    showToast(`${name} saved as a recipe.`);
+    renderMeals();
+    showToast(boxes === null ? `${name} saved as a recipe.`
+      : `${name}: ${todayServings} servings logged today, ${boxes} meal boxes saved.`);
   }
 });
 
@@ -3746,6 +4044,10 @@ byId("meals-panel").addEventListener("click", (event) => {
     const recipe = collections.recipes.find((item) => item.id === id);
     const form = button.closest(".recipe-edit-form");
     if (!recipe || !form) return;
+    if (!hasPlus() && collections.mealPreps.length >= FREE_MEAL_PREP_LIMIT) {
+      showToast(appText("Free accounts can save 3 meal boxes. Plus has no limit."));
+      return;
+    }
     const { totals, boxes } = recipeEditValues(form);
     if (!totals) {
       showToast("Check the recipe totals before splitting it.");
@@ -3875,14 +4177,11 @@ byId("menu-custom").addEventListener("click", () => {
 
 if (window.visualViewport) {
   window.visualViewport.addEventListener("resize", () => {
-    updateFoodModalViewport();
-    setTimeout(keepFoodFieldVisible, 50);
+    updateModalViewport();
+    setTimeout(keepModalFieldVisible, 50);
   });
-  window.visualViewport.addEventListener("scroll", updateFoodModalViewport);
+  window.visualViewport.addEventListener("scroll", updateModalViewport);
 }
-byId("food-modal").addEventListener("focusin", () => {
-  setTimeout(keepFoodFieldVisible, 250);
-});
 
 byId("camera-start").addEventListener("click", startCamera);
 byId("camera-select").addEventListener("change", async (event) => {
@@ -3898,7 +4197,7 @@ byId("goals-form").addEventListener("submit", (event) => {
   const form = event.currentTarget;
   if (byId("goals-fields").disabled) return;
   if (!form.reportValidity()) return;
-  const goals = Object.fromEntries(["calories", ...MACROS].map((key) => [key, Number(form.elements[key].value)]));
+  const goals = Object.fromEntries(["calories", ...MACROS].map((key) => [key, parseDecimal(form.elements[key].value)]));
   if (Object.values(goals).some((goal) => !Number.isFinite(goal) || goal <= 0)) return;
   state.goals = goals;
   const saved = saveState();
@@ -4075,6 +4374,7 @@ byId("signout-button").addEventListener("click", async () => {
     clearSummaryPreview();
     currentUser = null;
     rewards?.switchUser(null);
+    achievements?.switchUser(null);
     cloudSyncReady = false;
     syncInfo = null;
     cloudPastEntries = [];
@@ -4113,11 +4413,11 @@ byId("goal-setup-form").addEventListener("submit", (event) => {
     calculatedAge: age,
     birthDate: values.birthDate,
     sex: values.sex,
-    heightCm: Number(values.heightCm),
-    weightKg: Number(values.weightKg),
+    heightCm: parseDecimal(values.heightCm),
+    weightKg: parseDecimal(values.weightKg),
     activityLevel: values.activityLevel,
     trainingType: values.trainingType,
-    targetWeightKg: Number(values.targetWeightKg),
+    targetWeightKg: parseDecimal(values.targetWeightKg),
     goalSetupSkipped: false,
   };
   if (age === null) {
@@ -4193,6 +4493,7 @@ byId("cancel-goal-profile-edit").addEventListener("click", () => {
 
 function selectMainTab(tab) {
   const selected = tab.dataset.mainTab;
+  byId("food-shortcuts").open = false;
   const leavingGoals = selected !== "goals" && !byId("goals-panel").hidden;
   document.querySelectorAll("[data-main-tab]").forEach((candidate) => {
     const active = candidate === tab;
@@ -4252,6 +4553,20 @@ document.querySelectorAll("[data-main-tab]").forEach((tab) => {
 byId("analytics-standard-button").addEventListener("click", () => selectAnalyticsView("standard"));
 byId("analytics-ultra-button").addEventListener("click", () => selectAnalyticsView("ultra"));
 byId("analytics-weight-button").addEventListener("click", () => selectAnalyticsView("weight"));
+byId("analytics-rating-button").addEventListener("click", () => selectAnalyticsView("rating"));
+// Runs before the buttons' own handlers so locked Plus views never open.
+document.addEventListener("click", (event) => {
+  if (!event.target.closest?.("[data-plus]") || hasPlus()) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  showToast(appText(currentUser ? "This is part of Plus." : "Sign in to try Plus free for 1 day."));
+}, true);
+byId("today-food-rating").addEventListener("click", () => {
+  selectMainTab(byId("main-tab-analytics"));
+  document.querySelector('[data-food-rating-range="week"]').click();
+  selectAnalyticsView("rating");
+  byId("analytics-panel").scrollIntoView?.({ block: "start" });
+});
 
 document.querySelectorAll("[data-analytics-range]").forEach((tab) => {
   tab.addEventListener("click", () => {
@@ -4262,6 +4577,18 @@ document.querySelectorAll("[data-analytics-range]").forEach((tab) => {
       candidate.setAttribute("aria-selected", String(active));
     });
     renderAnalytics();
+  });
+});
+
+document.querySelectorAll("[data-food-rating-range]").forEach((tab) => {
+  tab.addEventListener("click", () => {
+    foodRatingRange = tab.dataset.foodRatingRange;
+    document.querySelectorAll("[data-food-rating-range]").forEach((candidate) => {
+      const active = candidate === tab;
+      candidate.classList.toggle("active", active);
+      candidate.setAttribute("aria-selected", String(active));
+    });
+    renderFoodRating();
   });
 });
 

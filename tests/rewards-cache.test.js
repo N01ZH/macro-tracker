@@ -55,3 +55,35 @@ test("a signed-in theme and role survive reloads before and without reward statu
   rewards.switchUser(null);
   assert.equal(rewards.role(), null);
 });
+
+test("a free account has Plus during its server test period, which survives reloads and then ends", async () => {
+  const stored = new Map();
+  const serverNow = "2026-12-25T20:00:00.000Z";
+  let trialEnd = "2026-12-26T20:00:00.000Z";
+  const status = () => ({ role: "free", owned: [], zone: "UTC", streak: 0, boxes: 0, trial_ends_at: trialEnd, server_now: serverNow });
+  const realNow = Date.now;
+  const realTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = () => 0; // The expiry timer would otherwise keep the test process alive for a day.
+  Date.now = () => Date.parse("2026-12-25T21:00:00.000Z"); // Client clock one hour ahead of the server.
+  try {
+    let { rewards, roles } = setup(stored, status);
+    rewards.switchUser("user-1");
+    assert.equal(rewards.plus(), false);
+    await rewards.refresh();
+    assert.equal(rewards.plus(), true);
+    assert.equal(rewards.trialEndsAt(), Date.parse("2026-12-26T21:00:00.000Z"));
+    assert.equal(roles.length, 2, "gaining Plus reports an access change");
+
+    ({ rewards } = setup(stored, () => { throw new Error("offline"); }));
+    rewards.switchUser("user-1");
+    assert.equal(rewards.plus(), true, "the cached test period applies offline");
+
+    Date.now = () => Date.parse("2026-12-26T21:00:01.000Z");
+    assert.equal(rewards.plus(), false, "the test period ends on time");
+    rewards.switchUser(null);
+    assert.equal(rewards.plus(), false);
+  } finally {
+    Date.now = realNow;
+    globalThis.setTimeout = realTimeout;
+  }
+});

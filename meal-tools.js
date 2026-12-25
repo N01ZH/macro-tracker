@@ -143,18 +143,19 @@
     };
   }
 
-  function createMealPrep(recipe, boxes, id) {
+  function createMealPrep(recipe, boxes, id, totalPortions = Number(boxes)) {
     const totals = recipeTotals(recipe);
     const count = Number(boxes);
-    if (!totals || !Number.isInteger(count) || count < 1 || count > MAX_MEAL_BOXES) return null;
+    if (!totals || !Number.isInteger(count) || count < 1 || count > MAX_MEAL_BOXES
+      || !Number.isInteger(totalPortions) || totalPortions < count) return null;
     return normalizeMealPrep({
       id,
       recipeId: recipe.id,
       name: recipe.name,
       boxes: count,
       remaining: count,
-      boxWeight: totals.weight === null ? null : totals.weight / count,
-      perBox: Object.fromEntries(MACROS.map((key) => [key, totals[key] / count])),
+      boxWeight: totals.weight === null ? null : totals.weight / totalPortions,
+      perBox: Object.fromEntries(MACROS.map((key) => [key, totals[key] / totalPortions])),
     });
   }
 

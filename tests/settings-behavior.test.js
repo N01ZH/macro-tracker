@@ -268,6 +268,7 @@ function createMainTabs({ unlocked = true } = {}) {
   if (unlocked) vm.runInContext('tabLockReason = () => "";', app.context);
   tabs.forEach((tab) => app.elements.set(`main-tab-${tab.dataset.mainTab}`, tab));
   const source = fs.readFileSync(path.join(__dirname, "../app.js"), "utf8");
+  app.context.document.addEventListener ||= () => {};
   const start = source.indexOf("function selectMainTab(tab) {");
   const end = source.indexOf('document.querySelectorAll("[data-analytics-range]")', start);
   vm.runInContext(source.slice(start, end), app.context);
@@ -348,12 +349,15 @@ test("Meals needs sign-in and ChatGPT needs a paid role; locked tabs do not open
   assert.equal(panels[1].hidden, false);
   tabs[4].click();
   assert.equal(panels[4].hidden, true);
-  assert.match(app.context.toasts.at(-1), /Goat and Ultra instinkt/);
+  assert.match(app.context.toasts.at(-1), /part of Plus/);
 
   for (const role of ["goat", "ultra_instinkt"]) {
     vm.runInContext(`rewards = { role: () => "${role}" }; updateTabLocks();`, app.context);
     assert.equal(app.get("chatgpt-tab-lock").hidden, true);
   }
+  // An active test period unlocks Plus for a free account until it ends.
+  vm.runInContext('rewards = { role: () => "free", plus: () => true }; updateTabLocks();', app.context);
+  assert.equal(app.get("chatgpt-tab-lock").hidden, true);
   tabs[4].click();
   assert.equal(panels[4].hidden, false);
   vm.runInContext('rewards = { role: () => "free" }; updateTabLocks();', app.context);
@@ -435,4 +439,21 @@ test("saving or skipping profile setup preserves allergies", () => {
   assert.equal(vm.runInContext("state.profile.weightHistory[state.date]", app.context), 80);
   trigger(app.get("skip-goal-setup"), "click");
   assert.equal(vm.runInContext("state.profile.allergies[0]", app.context), "peanuts");
+});
+
+test("the Plus test period is announced once when it starts and once when it ends", () => {
+  const app = createApp();
+  vm.runInContext(`currentUser = { id: "user-1" }; globalThis.trialEnd = Date.now() + 3600000;
+    rewards = { role: () => "free", plus: () => trialEnd > Date.now(), trialEndsAt: () => trialEnd };
+    for (const modal of modals) modal.hidden = true;
+    globalThis.popups = 0; showModal = () => { popups += 1; };`, app.context);
+  vm.runInContext("showPlusTrialNotice(); showPlusTrialNotice();", app.context);
+  assert.equal(app.context.popups, 1);
+  assert.match(app.get("plus-trial-title").textContent, /testing Plus for 1 day/);
+  assert.match(app.get("plus-trial-text").textContent, /free test period, not a subscription/);
+  vm.runInContext("trialEnd = Date.now() - 1; showPlusTrialNotice(); showPlusTrialNotice();", app.context);
+  assert.equal(app.context.popups, 2);
+  assert.match(app.get("plus-trial-title").textContent, /has ended/);
+  vm.runInContext('rewards.role = () => "goat"; localStorage.clear?.(); showPlusTrialNotice();', app.context);
+  assert.equal(app.context.popups, 2, "paid accounts never see test-period notices");
 });

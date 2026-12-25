@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f8f7f0">
     <title>Så fungerar beräkningarna · MacroTracker</title>
-    <link rel="stylesheet" href="styles.css?v=20261222-60">
-    <link rel="stylesheet" href="reward-themes.css?v=20261222-60">
+    <link rel="stylesheet" href="styles.css?v=20261225-69">
+    <link rel="stylesheet" href="reward-themes.css?v=20261225-69">
     <style>
       .math-page { width: min(100% - 32px, 860px); margin: 0 auto; padding: 24px 0 42px; }
       .math-page header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 24px; }
@@ -100,6 +100,21 @@
       </article>
 
       <article>
+        <h2>Matbetyg</h2>
+        <p>Betyget A–E gäller bara loggade livsmedel med sparade värden för fibrer, mättat fett och salt från Open Food Facts eller USDA, inte personen eller hela kosten. Vecka och månad är de senaste 7 respektive 30 dagarna inklusive idag; hela perioden börjar vid första loggade livsmedlet. Mättat fett och salt beräknas på de bedömda livsmedlen, fibrer på de av dem som anger fibrer:</p>
+        <code class="formula">fibrer per 1 000 kcal = fibrer (g) ÷ kalorier × 1 000</code>
+        <code class="formula">mättat fett (E%) = mättat fett (g) × 9 ÷ kalorier × 100</code>
+        <code class="formula">salt per 1 000 kcal = salt (g) ÷ kalorier × 1 000</code>
+        <ul>
+          <li>Fibrer: 4 poäng från 12,5 g, 3 från 10 g, 2 från 7,5 g, 1 från 5 g.</li>
+          <li>Mättat fett: 4 poäng upp till 10 E%, 3 upp till 12, 2 upp till 14, 1 upp till 16.</li>
+          <li>Salt: 4 poäng upp till 2,5 g, 3 upp till 3 g, 2 upp till 4 g, 1 upp till 5 g. Natrium × 2,5 används bara när salt saknas.</li>
+          <li>Av 12 poäng: A 11–12, B 8–10, C 5–7, D 2–4, E 0–1.</li>
+        </ul>
+        <p>Ett livsmedel räknas när det har värden för mättat fett och salt. Fibrer räknas på de livsmedel som anger dem (fibrer ÷ deras kalorier) och utelämnas om inget gör det; poängen räknas då om till 12. Betyg visas när minst 25 % av periodens loggade kalorier kan bedömas och minst 3 dagar (vecka) eller 7 dagar (månad, hela perioden) har minst ett bedömbart livsmedel. Under 70 %, eller utan fibrer, markeras betyget som preliminärt. Saknas kalorier för något livsmedel visas inget betyg. Saknade värden räknas aldrig som noll eller som E. Gränserna är appens uppskattningar utifrån NNR 2023 (cirka 3 g fibrer per MJ, under 10 E% mättat fett och högst 6 g salt per dag, här räknat på 2 000 kcal), inte medicinska råd.</p>
+      </article>
+
+      <article>
         <h2>Temalådor</h2>
         <p>En dag kvalificerar när proteinmålet är nått och kalorierna ligger inom intervallet för viktmålet. Intervallen är inkluderande:</p>
         <ul>
@@ -108,6 +123,12 @@
           <li>Behålla vikt eller inget viktmål: 90–110 %.</li>
         </ul>
         <p>Sju kvalificerade dagar i följd ger en låda. När alla kategorier har möjliga teman är kategorioddsen Common 62,5 %, Rare 25 %, Legendary 10 % och OG 2,5 %. Kategorier utan fler möjliga teman tas bort och de återstående oddsen räknas om proportionellt.</p>
+      </article>
+
+      <article>
+        <h2>Prestationer</h2>
+        <p>Prestationer räknas på servern för inloggade konton. En måldag följer samma regel som temalådorna och räknas från belöningsstarten; dagens dag räknas så snart den kvalificerar. Serier är dagar i följd, kalenderveckor går måndag–söndag och en perfekt månad kräver varje dag i kalendermånaden.</p>
+        <p>Vägningar räknas bara med datum. Halvvägs och målvikt jämför den bästa vägningen med första daterade vägningen och nuvarande målvikt: andel = (vägning − första vikt) / (målvikt − första vikt). Temasamlingar räknar alla teman som kan vinnas i lådor, inklusive OG-teman som kontot äger, men inte Daybreak. En upplåst prestation tas aldrig bort, även om loggar ändras eller nya teman läggs till.</p>
       </article>
 
       <article>

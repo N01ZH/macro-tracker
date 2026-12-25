@@ -22,6 +22,8 @@ create table if not exists public.macromate_reward_days (
   qualified boolean not null,
   primary key (user_id, day_key)
 );
+-- One automatic Plus test period per account, set on the first status check.
+alter table public.macromate_rewards add column if not exists plus_trial_ends_at timestamptz;
 alter table public.macromate_rewards enable row level security;
 alter table public.macromate_boxes enable row level security;
 alter table public.macromate_reward_days enable row level security;
@@ -100,6 +102,10 @@ begin
       raise exception 'Unknown time zone.';
     end if;
     update public.macromate_rewards set zone = p_zone, started_on = (now() at time zone p_zone)::date
+      where user_id = uid returning * into account;
+  end if;
+  if account.plus_trial_ends_at is null then
+    update public.macromate_rewards set plus_trial_ends_at = now() + interval '1 day'
       where user_id = uid returning * into account;
   end if;
   today := (now() at time zone account.zone)::date;
@@ -182,7 +188,7 @@ begin
     where user_id = uid and theme is null;
   return jsonb_build_object('user_id', uid, 'role', account.account_role, 'zone', account.zone,
     'streak', streak, 'today', today_met, 'boxes', box_count, 'next_box', next_box,
-    'owned', owned, 'prize', prize);
+    'owned', owned, 'prize', prize, 'trial_ends_at', account.plus_trial_ends_at, 'server_now', now());
 end;
 $$;
 revoke all on function public.macromate_reward_status(text, date) from public, anon, authenticated;

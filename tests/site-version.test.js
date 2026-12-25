@@ -59,7 +59,7 @@ test("successful recovery removes the marker so a later mismatch can retry", () 
 test("all local application styles and scripts have a common cache version", () => {
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   const urls = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css)(?:\?[^"]*)?)"/g)].map((match) => match[1]);
-  assert.equal(urls.length, 16);
+  assert.equal(urls.length, 18);
   const workflow = fs.readFileSync(path.join(root, ".github/workflows/pages.yml"), "utf8");
   for (const url of urls) {
     const file = url.split("?")[0];
@@ -134,14 +134,27 @@ test("main tabs have introductions and weight fields are separate from automatic
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   for (const id of ["today-panel", "meals-panel", "goals-panel", "analytics-panel", "chatgpt-panel"]) {
     const panel = html.slice(html.indexOf(`id="${id}"`));
-    assert.match(panel.slice(0, 800), /class="tab-intro"/, `${id} needs an introduction`);
+    assert.match(panel.slice(0, 900), /class="tab-intro"/, `${id} needs an introduction`);
   }
   const tabs = [...html.matchAll(/data-main-tab="([^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(tabs, ["today", "meals", "analytics", "goals", "chatgpt"]);
+  assert.deepEqual(tabs, ["today", "analytics", "goals", "meals", "chatgpt"]);
   const goals = html.slice(html.indexOf('id="goals-panel"'), html.indexOf('id="analytics-panel"'));
   assert.ok(goals.indexOf('id="goal-setup-form"') < goals.indexOf('id="goals-summary"'));
   assert.ok(goals.indexOf('id="weight-section"') < goals.indexOf('id="goal-setup-section"'));
   assert.match(goals, /<form id="weight-form"[\s\S]*?name="weightKg"[\s\S]*?name="targetWeightKg"/);
+});
+
+test("macro, weight, and amount fields accept comma decimals while count fields stay whole numbers", () => {
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8") + source;
+  const inputs = [...html.matchAll(/<input name="([^"]+)"[^>]*>/g)];
+  const decimal = inputs.filter(([tag]) => tag.includes("data-decimal"));
+  assert.ok(decimal.length >= 24);
+  for (const [tag] of decimal) {
+    assert.match(tag, /type="text" inputmode="decimal"/);
+    assert.match(tag, /\bmin="[^"]+"[^>]*\bmax="[^"]+"/);
+  }
+  const numeric = inputs.filter(([tag]) => tag.includes('type="number"')).map(([, name]) => name);
+  assert.deepEqual(numeric, ["servings", "boxes", "servings", "boxes"]);
 });
 
 test("footer presents the support address and a decorative bicep", () => {

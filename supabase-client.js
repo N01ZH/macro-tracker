@@ -137,8 +137,31 @@
     if (result?.user_id !== userId || !["free", "goat", "ultra_instinkt"].includes(result.role)
         || !Array.isArray(result.owned) || !Number.isInteger(result.boxes) || result.boxes < 0
         || !Number.isInteger(result.streak) || result.streak < 0 || result.streak > 6 || !result.zone
+        || (result.trial_ends_at != null && !Number.isFinite(Date.parse(result.trial_ends_at)))
         || (result.boxes > 0 && !/^\d{4}-\d{2}-\d{2}$/.test(result.next_box))) {
       throw new Error("Unexpected reward status.");
+    }
+    return result;
+  }
+
+  async function achievementStatus(userId) {
+    let session = await getSession();
+    if (session?.type === "signup" && !session.user) session = await getCurrentUser();
+    if (!userId || session?.user?.id !== userId || session.type === "recovery") {
+      throw new Error("Sign in again to use achievements.");
+    }
+    const result = await responseData(await fetch(`${getBaseUrl()}/rest/v1/rpc/macromate_achievement_status`, {
+      method: "POST",
+      headers: { apikey: config.anonKey, Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_zone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+    }));
+    const date = /^\d{4}-\d{2}-\d{2}$/;
+    if (result?.user_id !== userId || !result.zone || !date.test(result.today) || !Array.isArray(result.achievements)
+        || result.achievements.some((item) => typeof item?.id !== "string"
+          || !Number.isInteger(item.progress) || item.progress < 0
+          || !Number.isInteger(item.target) || item.target < 1
+          || (item.unlocked_on !== null && !date.test(item.unlocked_on)))) {
+      throw new Error("Unexpected achievement status.");
     }
     return result;
   }
@@ -384,6 +407,7 @@
     getUserData,
     saveUserData,
     rewardStatus,
+    achievementStatus,
     compactStorageEnabled: () => compactStorageEnabled,
   });
 })(window);

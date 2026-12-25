@@ -17,6 +17,11 @@ begin
   assert not has_function_privilege('anon', 'public.macromate_reward_status(text,date)', 'execute');
   result := public.macromate_reward_status('Europe/Stockholm');
   assert result ->> 'role' = 'free' and result -> 'owned' = '[]'::jsonb;
+  -- The Plus test period starts once, lasts one day and is never renewed.
+  assert (result ->> 'trial_ends_at')::timestamptz = now() + interval '1 day';
+  update public.macromate_rewards set plus_trial_ends_at = now() - interval '1 hour' where user_id = auth.uid();
+  result := public.macromate_reward_status('Europe/Stockholm');
+  assert (result ->> 'trial_ends_at')::timestamptz = now() - interval '1 hour';
   assert (select started_on = today from public.macromate_rewards where user_id = auth.uid());
   update public.macromate_rewards set started_on = today - 14 where user_id = auth.uid();
   -- Seven days including today do not yet qualify. Ignore old logs and guest foods.
