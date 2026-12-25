@@ -187,6 +187,15 @@ h1 .welcome-title-default, h1 .welcome-title-girly, h1 .welcome-title-plain { co
 .recipe-edit-form label { margin-bottom: 0; }
 .recipe-total-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .recipe-edit-form .account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.recipe-edit-choices .account-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.recipe-edit-choices .account-actions .text-button { grid-column: 1 / -1; justify-self: start; }
+.recipe-edit-back { justify-self: start; }
+.recipe-edit-ingredient-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.recipe-edit-ingredient-list li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(90px, .7fr) auto; align-items: end; gap: 8px; }
+.recipe-edit-ingredient-list li > span { min-width: 0; padding-bottom: 10px; overflow-wrap: anywhere; font-size: 12px; }
+.recipe-edit-ingredient-list label { min-width: 0; }
+.recipe-edit-add-ingredient { display: grid; grid-template-columns: minmax(0, 1fr) minmax(90px, .5fr) auto; align-items: end; gap: 8px; }
+.recipe-edit-add-ingredient .button { min-height: 38px; padding: 0 10px; white-space: nowrap; }
 .recipe-split { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 9px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .recipe-split-preview { color: var(--green-dark) !important; font-weight: 600; }
 .recipe-search { margin-bottom: 0; }
@@ -220,6 +229,9 @@ h1 .welcome-title-default, h1 .welcome-title-girly, h1 .welcome-title-plain { co
 .backup-tools .account-actions { margin-top: 8px; }
 .backup-tools .account-actions .button { min-width: 0; }
 .favorite-food { color: #a5741b; }
+.favorite-food.is-favorite { color: #674000; background: #f4e3ba; box-shadow: inset 0 0 0 1px #b47b22; font-weight: 900; }
+.meal-prep-option { align-items: center; }
+.meal-prep-option-action { flex: 0 0 auto; color: var(--green-dark); font-size: 11px; font-weight: 700; }
 .date-dot { width: 7px; height: 7px; background: var(--green); border-radius: 50%; }
 .dashboard-grid { display: grid; grid-template-columns: 1.05fr .95fr; gap: 18px; }
 .card { border: 1px solid #e9ece7; border-radius: 13px; background: var(--paper); box-shadow: 0 2px 6px #26392b08; }
